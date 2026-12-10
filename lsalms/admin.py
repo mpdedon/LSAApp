@@ -1,9 +1,10 @@
-from django.contrib import admin
+from django.contrib import admin, messages
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
+from django.db import transaction
 
 # Register your models here.
 # lsalms/admin.py
 
-from django.contrib import admin
 from .models import (
     Course, Module, Lesson, ContentBlock, LearningTrack, TrackCourseOrder,
     PracticeQuiz, PracticeQuestion, CourseEnrollment, CourseGrade,
@@ -66,17 +67,17 @@ class CourseAdmin(admin.ModelAdmin):
     # --- List View Configuration (for browsing courses) ---
     list_display = ('title', 'teacher', 'status', 'course_type', 'linked_class', 'term')
     list_filter = ('status', 'course_type', 'teacher')
-    search_fields = ('title', 'description', 'teacher__username')
+    search_fields = ('title', 'subject__name', 'learning_objectives', 'prerequisites', 'teacher__username')
 
     # --- Form View Configuration (for creating/editing a course) ---
-    prepopulated_fields = {'slug': ('title',)} # Auto-fills slug for better UX.
+    readonly_fields = ('slug',)
     inlines = [ModuleInline]
 
     # Admin UX Note: Fieldsets organize the form into logical sections, making a complex
     # model much less intimidating for the user.
     fieldsets = (
         ('Core Details', {
-            'fields': ('title', 'slug', 'teacher', 'status')
+            'fields': ('subject', 'title', 'slug', 'teacher', 'status', 'image')
         }),
         ('Pedagogy & Content Overview', {
             'description': "Provide a clear overview for prospective students and guardians.",
@@ -85,22 +86,48 @@ class CourseAdmin(admin.ModelAdmin):
         ('Access & Structure (IMPORTANT)', {
             'fields': ('course_type', ('linked_class', 'term'), 'is_subscription_based')
         }),
-        ('Advanced: Grading', {
-            'classes': ('collapse',), # Hide by default as it's an advanced setting.
-            'fields': ('grading_weights',)
-        }),
     )
 
     # --- Actions for Bulk Operations ---
     actions = ['publish_courses', 'archive_courses']
 
-    @admin.action(description='Mark selected courses as Published')
+    @admin.action(permissions=['change'], description='Mark selected courses as Published')
     def publish_courses(self, request, queryset):
-        queryset.update(status=Course.Status.PUBLISHED)
+        published = 0
+        for course in queryset:
+            course.status = Course.Status.PUBLISHED
+            try:
+                with transaction.atomic():
+                    course.full_clean()
+                    course.save()
+            except ValidationError as exc:
+                if hasattr(exc, 'message_dict'):
+                    details = '; '.join(
+                        f"{field.replace('_', ' ').capitalize()}: {', '.join(errors)}"
+                        for field, errors in exc.message_dict.items()
+                    )
+                else:
+                    details = '; '.join(exc.messages)
+                self.message_user(request, f'Course #{course.pk} was not published: {details}', messages.ERROR)
+                continue
+            except ObjectDoesNotExist as exc:
+                self.message_user(
+                    request, f'Course #{course.pk} was not published: missing related object: {exc}',
+                    messages.ERROR,
+                )
+                continue
+            published += 1
+        if published:
+            self.message_user(request, f'Published {published} course(s).', messages.SUCCESS)
 
-    @admin.action(description='Mark selected courses as Archived')
+    @admin.action(permissions=['change'], description='Mark selected courses as Archived')
     def archive_courses(self, request, queryset):
-        queryset.update(status=Course.Status.ARCHIVED)
+        archived = 0
+        for course in queryset:
+            course.status = Course.Status.ARCHIVED
+            course.save(update_fields=['status', 'updated_at'])
+            archived += 1
+        self.message_user(request, f'Archived {archived} course(s).', messages.SUCCESS)
 
 
 @admin.register(Module)

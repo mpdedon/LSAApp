@@ -1,13 +1,9 @@
-{% load static %}
-
-<h3 class="widget-title"><i class="bi bi-chat-left-text-fill me-2"></i>Communication Center</h3>
-
-<div class="card shadow-sm">
-    <div class="card-header">
-        <!-- Tab navigation -->
-        <ul class="nav nav-tabs card-header-tabs" id="guardianCommTabs" role="tablist">
+<div class="guardian-communications">
+    <div class="guardian-communications__heading"><i class="bi bi-chat-left-text-fill text-primary"></i><h2>Family communication</h2></div>
+    <div>
+        <ul class="nav nav-tabs card-header-tabs" id="guardianCommTabs-{{ student.pk }}" role="tablist">
             <li class="nav-item" role="presentation">
-                <button class="nav-link active" id="guardian-inbox-tab" data-bs-toggle="tab" data-bs-target="#guardian-inbox-panel" type="button" role="tab">
+            <button class="nav-link active" id="guardian-inbox-tab-{{ student.pk }}" data-bs-toggle="tab" data-bs-target="#guardian-inbox-panel-{{ student.pk }}" type="button" role="tab">
                     <i class="bi bi-inbox-fill me-1"></i> Inbox
                     {% if unread_message_count > 0 %}
                         <span class="badge bg-danger rounded-pill ms-1">{{ unread_message_count }}</span>
@@ -15,12 +11,12 @@
                 </button>
             </li>
             <li class="nav-item" role="presentation">
-                <button class="nav-link" id="guardian-compose-tab" data-bs-toggle="tab" data-bs-target="#guardian-compose-panel" type="button" role="tab">
+                <button class="nav-link" id="guardian-compose-tab-{{ student.pk }}" data-bs-toggle="tab" data-bs-target="#guardian-compose-panel-{{ student.pk }}" type="button" role="tab">
                     <i class="bi bi-send-plus-fill me-1"></i> Compose
                 </button>
             </li>
             <li class="nav-item" role="presentation">
-                <button class="nav-link" id="guardian-notifications-tab" data-bs-toggle="tab" data-bs-target="#guardian-notifications-panel" type="button" role="tab">
+                <button class="nav-link" id="guardian-notifications-tab-{{ student.pk }}" data-bs-toggle="tab" data-bs-target="#guardian-notifications-panel-{{ student.pk }}" type="button" role="tab">
                     <i class="bi bi-bell-fill me-1"></i> School Notices
                     {% if notifications %}
                         <span class="badge bg-info rounded-pill ms-1">{{ notifications|length }}</span>
@@ -30,13 +26,13 @@
         </ul>
     </div>
 
-    <div class="card-body p-0">
-        <div class="tab-content" id="guardianCommTabsContent">
+    <div class="p-0">
+        <div class="tab-content" id="guardianCommTabsContent-{{ student.pk }}">
             <!-- Inbox Panel -->
-            <div class="tab-pane fade show active" id="guardian-inbox-panel" role="tabpanel">
-                {% if received_messages %}
+            <div class="tab-pane fade show active" id="guardian-inbox-panel-{{ student.pk }}" role="tabpanel">
+                {% if message_threads %}
                     <div class="list-group list-group-flush">
-                        {% for message in received_messages|slice:":7" %}
+                        {% for message in message_threads|slice:":7" %}
                             <a href="{% url 'message_thread' message.id %}" class="list-group-item list-group-item-action py-3">
                                 <div class="d-flex w-100 justify-content-between">
                                     <h6 class="mb-1 {% if not message.is_read %}fw-bold text-primary{% endif %}">{{ message.title }}</h6>
@@ -49,8 +45,8 @@
                             </a>
                         {% endfor %}
                     </div>
-                    {% if received_messages.count > 7 %}
-                    <div class="card-footer text-center">
+                    {% if message_threads.count > 7 %}
+                    <div class="border-top text-center p-2">
                         <a href="{% url 'message_inbox' %}">View Full Inbox</a>
                     </div>
                     {% endif %}
@@ -60,7 +56,7 @@
             </div>
 
             <!-- Notifications Panel -->
-            <div class="tab-pane fade" id="guardian-notifications-panel" role="tabpanel">
+            <div class="tab-pane fade" id="guardian-notifications-panel-{{ student.pk }}" role="tabpanel">
                 {% if notifications %}
                     <div class="list-group list-group-flush">
                         {% for notification in notifications|slice:":10" %}
@@ -79,7 +75,7 @@
             </div>
 
             <!-- Compose Panel -->
-            <div class="tab-pane fade" id="guardian-compose-panel" role="tabpanel">
+            <div class="tab-pane fade" id="guardian-compose-panel-{{ student.pk }}" role="tabpanel">
                 <div class="p-3">
                     <form method="POST" action="{% url 'compose_message' %}">
                         {% csrf_token %}

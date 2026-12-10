@@ -1,7 +1,22 @@
 # core/admin.py
 
 from django.contrib import admin
+from django import forms
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.forms import UserCreationForm
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Count
+from django.http import HttpResponseRedirect
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.debug import sensitive_post_parameters
+from core.guardian.forms import GuardianRegistrationForm
+from core.registration import save_registration_form
+from core.student.forms import StudentRegistrationForm
+from core.teacher.forms import TeacherRegistrationForm
 from .models import (
     # User and Profile Models
     CustomUser, Student, Guardian, Teacher,
@@ -24,9 +39,7 @@ from django.utils.html import format_html # For custom display fields
 
 @admin.action(description='Promote selected students')
 def promote_students(modeladmin, request, queryset):
-    for student in queryset:
-        student.promote()
-    modeladmin.message_user(request, f"{queryset.count()} student(s) successfully promoted.")
+    move_students(modeladmin, request, queryset, 'promote', 'promoted')
 
 @admin.action(description='Repeat selected students')
 def repeat_students(modeladmin, request, queryset):
@@ -36,29 +49,142 @@ def repeat_students(modeladmin, request, queryset):
 
 @admin.action(description='Demote selected students')
 def demote_students(modeladmin, request, queryset):
-    for student in queryset:
-        student.demote()
-    modeladmin.message_user(request, f"{queryset.count()} student(s) successfully demoted.")
+    move_students(modeladmin, request, queryset, 'demote', 'demoted')
+
+
+def move_students(modeladmin, request, queryset, method, label):
+    changed = skipped = 0
+    for student in queryset.select_related('current_class'):
+        current = student.current_class
+        target = (current.next_class() if method == 'promote' else current.previous_class()) if current else None
+        if target is None:
+            skipped += 1
+            continue
+        getattr(student, method)()
+        changed += 1
+    modeladmin.message_user(request, f"{changed} student(s) {label}; {skipped} skipped (unassigned or at the class boundary).")
+
+
+def set_status(modeladmin, request, queryset, status, label):
+    eligible = queryset.exclude(status=status)
+    if modeladmin.model is Student:
+        changed = 0
+        for student in eligible:
+            getattr(student, f'mark_{status}')()
+            changed += 1
+    else:
+        changed = eligible.update(status=status)
+    modeladmin.message_user(request, f"{changed} record(s) marked as {label}.")
 
 @admin.action(description='Mark selected as Dormant')
 def mark_dormant(modeladmin, request, queryset):
-    updated_count = queryset.update(status='dormant')
-    modeladmin.message_user(request, f"{updated_count} record(s) marked as Dormant.")
+    set_status(modeladmin, request, queryset, 'dormant', 'Dormant')
 
 @admin.action(description='Mark selected as Left School')
 def mark_left(modeladmin, request, queryset):
-    # This might require more complex logic depending on model,
-    # for now, assuming status update is sufficient.
-    updated_count = queryset.update(status='left')
-    modeladmin.message_user(request, f"{updated_count} record(s) marked as Left School.")
+    set_status(modeladmin, request, queryset, 'left', 'Left School')
 
 @admin.action(description='Mark selected as Active')
 def mark_active(modeladmin, request, queryset):
-    updated_count = queryset.update(status='active')
-    modeladmin.message_user(request, f"{updated_count} record(s) marked as Active.")
+    set_status(modeladmin, request, queryset, 'active', 'Active')
 
 
 # --- User and Profile Management ---
+
+class AdminUserCreationForm(UserCreationForm):
+    class Meta(UserCreationForm.Meta):
+        model = CustomUser
+        fields = ('username', 'role')
+
+    def clean_role(self):
+        role = self.cleaned_data['role']
+        if role in ('student', 'guardian', 'teacher'):
+            raise forms.ValidationError('Use the corresponding profile registration page to create this role and its profile together.')
+        return role
+
+
+class LegacyProfileForm(forms.ModelForm):
+    class Meta:
+        fields = '__all__'
+
+    def clean_user(self):
+        user = self.cleaned_data['user']
+        role = self._meta.model._meta.model_name
+        if user.role != role:
+            raise forms.ValidationError(f'The selected user must have the {role} role.')
+        if any(model.objects.filter(user=user).exists() for model in (Student, Guardian, Teacher)):
+            raise forms.ValidationError('The selected user already has a profile.')
+        return user
+
+
+class ProfileRegistrationAdmin(admin.ModelAdmin):
+    form = LegacyProfileForm
+    registration_form = None
+    list_select_related = ('user',)
+    change_list_template = 'admin/core/registration_form.html'
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        return (*fields, 'user') if obj else fields
+
+    def get_urls(self):
+        opts = self.model._meta
+        return [path('attach-existing/', self.admin_site.admin_view(self.attach_existing_view),
+                     name=f'{opts.app_label}_{opts.model_name}_attach_existing')] + super().get_urls()
+
+    def changelist_view(self, request, extra_context=None):
+        context = {
+            **(extra_context or {}),
+            'base_template': 'admin/change_list.html',
+            'is_profile_changelist': True,
+            'legacy_url': reverse(f'{self.admin_site.name}:{self.opts.app_label}_{self.opts.model_name}_attach_existing'),
+            'can_attach_existing': self.has_add_permission(request),
+        }
+        return super().changelist_view(request, extra_context=context)
+
+    def attach_existing_view(self, request):
+        if not self.has_add_permission(request):
+            raise PermissionDenied
+        return super().add_view(request, form_url=reverse(
+            f'{self.admin_site.name}:{self.opts.app_label}_{self.opts.model_name}_attach_existing'
+        ))
+
+    @method_decorator(sensitive_post_parameters())
+    @method_decorator(csrf_protect)
+    def add_view(self, request, form_url='', extra_context=None):
+        user_admin = self.admin_site._registry[CustomUser]
+        if not self.has_add_permission(request) or not user_admin.has_add_permission(request):
+            raise PermissionDenied
+        request.current_app = self.admin_site.name
+        kwargs = {'is_admin_create': True} if self.model in (Guardian, Teacher) else {}
+        form = self.registration_form(
+            request.POST if request.method == 'POST' else None,
+            request.FILES if request.method == 'POST' else None,
+            **kwargs,
+        )
+        if 'ndpr_consent' in form.fields:
+            form.fields['ndpr_consent'].label = 'Consent already provided by the person (optional)'
+            form.fields['ndpr_consent'].help_text = 'Select only if the person has already consented to data processing; staff registration is not consent.'
+        if request.method == 'POST' and form.is_valid():
+            with transaction.atomic():
+                profile = save_registration_form(form)
+                if profile is not None:
+                    self.log_addition(request, profile, 'Registered account and profile.')
+                    self.message_user(request, f'{self.opts.verbose_name.capitalize()} was registered successfully.')
+                    destination = 'change' if self.has_change_permission(request, profile) else 'changelist'
+                    url = reverse(f'{self.admin_site.name}:{self.opts.app_label}_{self.opts.model_name}_{destination}',
+                                  args=[profile.pk] if destination == 'change' else None)
+                    return HttpResponseRedirect(url)
+        context = {
+            **self.admin_site.each_context(request),
+            **(extra_context or {}),
+            'title': f'Register {self.opts.verbose_name}',
+            'opts': self.opts,
+            'form': form,
+            'legacy_url': reverse(f'{self.admin_site.name}:{self.opts.app_label}_{self.opts.model_name}_attach_existing'),
+        }
+        return TemplateResponse(request, 'admin/core/registration_form.html', context)
+
 
 @admin.register(CustomUser)
 class CustomUserAdmin(BaseUserAdmin):
@@ -66,7 +192,8 @@ class CustomUserAdmin(BaseUserAdmin):
     Custom Admin for the CustomUser model.
     Inherits from Django's BaseUserAdmin and adds the 'role' field.
     """
-    list_display = ('username', 'email', 'first_name', 'last_name', 'is_staff', 'role')
+    add_form = AdminUserCreationForm
+    list_display = ('username', 'email', 'first_name', 'last_name', 'role', 'is_active', 'is_staff')
     list_filter = BaseUserAdmin.list_filter + ('role',)
     
     # Add 'role' to the fieldsets for user editing in the admin
@@ -78,30 +205,57 @@ class CustomUserAdmin(BaseUserAdmin):
         (None, {'fields': ('role',)}),
     )
 
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        return (*fields, 'role') if obj else fields
+
 @admin.register(Student)
-class StudentAdmin(admin.ModelAdmin):
-    list_display = ('__str__', 'LSA_number', 'current_class', 'status')
+class StudentAdmin(ProfileRegistrationAdmin):
+    registration_form = StudentRegistrationForm
+    list_display = ('__str__', 'username', 'LSA_number', 'current_class', 'student_guardian', 'status')
+    list_select_related = ('user', 'current_class', 'student_guardian__user')
     list_filter = ('current_class__name', 'status', 'gender')
     search_fields = ('user__username', 'user__first_name', 'user__last_name', 'LSA_number')
     raw_id_fields = ('user', 'student_guardian') # Use search popup for User and Guardian fields
     list_per_page = 25
     actions = [promote_students, repeat_students, demote_students, mark_dormant, mark_active, mark_left]
 
+    @admin.display(description='Username', ordering='user__username')
+    def username(self, obj):
+        return obj.user.username
+
 @admin.register(Guardian)
-class GuardianAdmin(admin.ModelAdmin):
-    list_display = ('__str__', 'contact', 'status', 'student_count')
-    search_fields = ('user__username', 'user__first_name', 'user__last_name')
+class GuardianAdmin(ProfileRegistrationAdmin):
+    registration_form = GuardianRegistrationForm
+    list_display = ('__str__', 'full_name', 'contact', 'status', 'student_count_display')
+    search_fields = ('user__username', 'user__first_name', 'user__last_name', 'user__email', 'contact')
     raw_id_fields = ('user',)
     list_filter = ('status',)
     actions = [mark_dormant, mark_active, mark_left]
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(_student_count=Count('students', distinct=True))
+
+    @admin.display(description='Name', ordering='user__last_name')
+    def full_name(self, obj):
+        return obj.user.get_full_name()
+
+    @admin.display(description='Students', ordering='_student_count')
+    def student_count_display(self, obj):
+        return obj._student_count
+
 @admin.register(Teacher)
-class TeacherAdmin(admin.ModelAdmin):
-    list_display = ('__str__', 'employee_id', 'contact', 'status')
-    search_fields = ('user__username', 'user__first_name', 'user__last_name', 'employee_id')
+class TeacherAdmin(ProfileRegistrationAdmin):
+    registration_form = TeacherRegistrationForm
+    list_display = ('__str__', 'username', 'employee_id', 'contact', 'status')
+    search_fields = ('user__username', 'user__first_name', 'user__last_name', 'user__email', 'employee_id', 'contact')
     raw_id_fields = ('user',)
     list_filter = ('status',)
     actions = [mark_dormant, mark_active, mark_left]
+
+    @admin.display(description='Username', ordering='user__username')
+    def username(self, obj):
+        return obj.user.username
 
 
 # --- Academic Structure Management ---
@@ -245,7 +399,7 @@ class SystemSettingsAdmin(admin.ModelAdmin):
     
     def has_add_permission(self, request):
         # Only allow one instance
-        return not SystemSettings.objects.exists()
+        return super().has_add_permission(request) and not SystemSettings.objects.exists()
     
     def has_delete_permission(self, request, obj=None):
         # Don't allow deletion

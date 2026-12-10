@@ -3,7 +3,7 @@ from urllib.parse import quote
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.mixins import UserPassesTestMixin
 from django.contrib.auth.decorators import login_required, user_passes_test
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 from django.urls import reverse, reverse_lazy
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Sum, Q, F, Window, OuterRef, Subquery, IntegerField, Value, Prefetch, Max
@@ -28,6 +28,7 @@ from core.models import SubjectAssignment, TeacherAssignment, ClassSubjectAssign
 from core.models import SubjectResult, Result, StudentFeeRecord, FinancialRecord, Message
 from core.models import OnlineQuestion, AssignmentSubmission, AssessmentSubmission, ExamSubmission, SessionalResult, CumulativeRecord
 from core.utils import get_current_term, get_next_term   
+from core.views_user_accounts import is_admin
 from core.forms import ClassSubjectAssignmentForm, NonAcademicSkillsForm, NotificationForm, ContactForm, MessageForm, ReplyForm
 from core.session.forms import SessionForm
 from core.term.forms import TermForm
@@ -395,10 +396,29 @@ def custom_403(request, exception):
 def custom_400(request, exception):
     return render(request, '400.html', status=400)
 
+
+@require_GET
+def robots_txt(request):
+    lines = [
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /admin/',
+        'Disallow: /setup/',
+        'Disallow: /accounts/',
+        'Disallow: /student/',
+        'Disallow: /teacher/',
+        'Disallow: /guardian/',
+        'Disallow: /payments/',
+        'Disallow: /messages/',
+        f"Sitemap: {request.build_absolute_uri('/sitemap.xml')}",
+    ]
+    return HttpResponse('\n'.join(lines) + '\n', content_type='text/plain')
+
 # Base Admin Privilege Mixin
 class AdminRequiredMixin(UserPassesTestMixin):
     def test_func(self):
-        return self.request.user.is_superuser
+        user = self.request.user
+        return user.is_authenticated and (user.role == 'admin' or user.is_superuser)
     
 class AdminDashboardView(AdminRequiredMixin, TemplateView):
     template_name = 'setup/dashboard.html'
@@ -416,19 +436,13 @@ class AdminDashboardView(AdminRequiredMixin, TemplateView):
         active_term = Term.objects.filter(is_active=True).select_related('session').first()
         active_session = active_term.session if active_term else None
         
-        # Debug output
-        print(f"DEBUG - Active Term: {active_term}")
-        print(f"DEBUG - Active Session: {active_session}")
-        if active_term:
-            print(f"DEBUG - Term: {active_term.name}, Session: {active_session.name if active_session else 'None'}")
-        
         # === STUDENT STATISTICS ===
         student_count = Student.objects.filter(status='active').count()
         dormant_students = Student.objects.filter(status='dormant').count()
         left_students = Student.objects.filter(status='left').count()
         total_students = Student.objects.count()
-        male_students = Student.objects.filter(status='active', gender='male').count()
-        female_students = Student.objects.filter(status='active', gender='female').count()
+        male_students = Student.objects.filter(status='active', gender='M').count()
+        female_students = Student.objects.filter(status='active', gender='F').count()
         
         # New students in last 30 days
         new_students_count = Student.objects.filter(user__date_joined__gte=thirty_days_ago).count()
@@ -453,11 +467,16 @@ class AdminDashboardView(AdminRequiredMixin, TemplateView):
         # By Class Distribution
         student_counts_by_class = []
         for cls in Class.objects.all().order_by('order'):
-            count = Enrollment.objects.filter(
+            enrollment_count = Enrollment.objects.filter(
                 class_enrolled=cls,
-                term=active_term if active_term else None,
-                is_active=True
-            ).count() if active_term else Student.objects.filter(status='active').count()
+                term=active_term,
+                is_active=True,
+                student__status='active',
+            ).count() if active_term else 0
+            count = enrollment_count or Student.objects.filter(
+                current_class=cls,
+                status='active',
+            ).count()
             if count > 0:
                 cls.student_count = count
                 student_counts_by_class.append(cls)
@@ -468,11 +487,6 @@ class AdminDashboardView(AdminRequiredMixin, TemplateView):
         # By Gender Distribution
         male_count = Student.objects.filter(status='active', gender='M').count()
         female_count = Student.objects.filter(status='active', gender='F').count()
-        
-        # Debug gender data
-        print(f"DEBUG - Male count: {male_count}")
-        print(f"DEBUG - Female count: {female_count}")
-        print(f"DEBUG - All genders: {list(Student.objects.filter(status='active').values_list('gender', flat=True).distinct())}")
         
         gender_labels = ['Male', 'Female']
         gender_data = [male_count, female_count]
@@ -536,21 +550,12 @@ class AdminDashboardView(AdminRequiredMixin, TemplateView):
                 
                 performance_labels = list(performance_ranges.keys())
                 performance_data = list(performance_ranges.values())
-                
-                # Debug performance data
-                print(f"DEBUG - Performance labels: {performance_labels}")
-                print(f"DEBUG - Performance data: {performance_data}")
             else:
                 performance_labels = []
                 performance_data = []
-                print("DEBUG - No students with results found")
         else:
             performance_labels = []
             performance_data = []
-            print("DEBUG - No active term for performance calculation")
-        
-        print(f"DEBUG - Chart Labels: {student_counts_by_class_labels}")
-        print(f"DEBUG - Chart Data: {student_counts_by_class_data}")
         
         # Top performing classes - calculate through student results average_score
         top_classes = Class.objects.annotate(
@@ -645,25 +650,18 @@ class AdminDashboardView(AdminRequiredMixin, TemplateView):
             total_attendance_records = present_records = attendance_rate = 0
         
         # === ENGAGEMENT ===
-        try:
-            from lsalms.models import Message
-            recent_messages = Message.objects.filter(created_at__gte=thirty_days_ago).count()
-        except:
-            recent_messages = 0
-            
+        recent_messages = Message.objects.filter(sent_at__gte=thirty_days_ago).count()
+
         active_notifications = Notification.objects.filter(
+            Q(expiry_date__gte=now.date()) | Q(expiry_date__isnull=True),
             is_active=True,
-            expiry_date__gte=now.date()
-        ).count() if hasattr(Notification, 'expiry_date') else 0
+        ).count()
         
         # === LMS STATISTICS ===
-        try:
-            from lsalms.models import Course, CourseEnrollment
-            total_courses = Course.objects.count()
-            active_courses = Course.objects.filter(is_active=True).count() if hasattr(Course, 'is_active') else total_courses
-            total_enrollments = CourseEnrollment.objects.count()
-        except:
-            total_courses = active_courses = total_enrollments = 0
+        from lsalms.models import Course, CourseEnrollment
+        total_courses = Course.objects.count()
+        active_courses = Course.objects.filter(status=Course.Status.PUBLISHED).count()
+        total_enrollments = CourseEnrollment.objects.count()
         
         # === SYSTEM HEALTH ===
         seven_days_ago = now - timedelta(days=7)
@@ -685,10 +683,6 @@ class AdminDashboardView(AdminRequiredMixin, TemplateView):
             'user', 'student_guardian__user', 'current_class'
         ).order_by('-user__date_joined')[:10]
         
-        print(f"DEBUG - Recent Students Count: {recent_students.count()}")
-        if recent_students:
-            print(f"DEBUG - Latest Student: {recent_students[0].user.get_full_name()}")
-        
         # Recent teachers (last 30 days)
         new_teachers = Teacher.objects.select_related('user').filter(
             user__date_joined__gte=thirty_days_ago
@@ -698,9 +692,6 @@ class AdminDashboardView(AdminRequiredMixin, TemplateView):
         new_guardians = Guardian.objects.select_related('user').prefetch_related('students').filter(
             user__date_joined__gte=thirty_days_ago
         ).order_by('-user__date_joined')[:10]
-        
-        print(f"DEBUG - New Teachers Count: {new_teachers.count()}")
-        print(f"DEBUG - New Guardians Count: {new_guardians.count()}")
         
         # === WEEKLY ACTIVITY ANALYTICS ===
         weekly_analytics = None
@@ -715,7 +706,10 @@ class AdminDashboardView(AdminRequiredMixin, TemplateView):
             current_week_number = (days_since_start // 7) + 1
             
             # Get selected week from request (default to current week)
-            selected_week = int(self.request.GET.get('week', current_week_number))
+            try:
+                selected_week = int(self.request.GET.get('week', current_week_number))
+            except (TypeError, ValueError):
+                selected_week = current_week_number
             
             # Calculate total weeks in the term
             term_duration = (active_term.end_date - term_start).days
@@ -864,14 +858,12 @@ class AdminDashboardView(AdminRequiredMixin, TemplateView):
         else:
             assignment_submission_rate = assessment_submission_rate = 0
         
-        # LMS engagement
-        try:
-            from lsalms.models import CourseEnrollment
-            lms_completion_rate = CourseEnrollment.objects.filter(
-                completed=True
-            ).count() / total_enrollments * 100 if total_enrollments > 0 else 0
-        except:
-            lms_completion_rate = 0
+        # LMS engagement: an enrolment counts as complete when every lesson has progress
+        completed_enrollments = CourseEnrollment.objects.annotate(
+            lessons_done=Count('lesson_progress', distinct=True),
+            lessons_total=Count('course__modules__lessons', distinct=True),
+        ).filter(lessons_total__gt=0, lessons_done=F('lessons_total')).count()
+        lms_completion_rate = completed_enrollments / total_enrollments * 100 if total_enrollments else 0
         
         # === FINANCIAL INSIGHTS ===
         if active_term:
@@ -944,12 +936,6 @@ class AdminDashboardView(AdminRequiredMixin, TemplateView):
         # Real-time active users (logged in within last hour)
         one_hour_ago = now - timedelta(hours=1)
         active_now = CustomUser.objects.filter(last_login__gte=one_hour_ago).count()
-        
-        # Debug output for key stats
-        print(f"DEBUG - Student Count: {student_count}")
-        print(f"DEBUG - Teacher Count: {teacher_count}")
-        print(f"DEBUG - Collection Rate: {collection_rate}%")
-        print(f"DEBUG - Total Assignments: {total_assignments if active_term else 'N/A'}")
         
         # Build context
         context.update({
@@ -1954,6 +1940,7 @@ class DeleteClassSubjectAssigmentView(DeleteView, AdminRequiredMixin):
 
 
 @login_required
+@user_passes_test(is_admin)
 def broadsheets(request):
     """Display a paginated list of available terms (latest first)"""
     terms = Term.objects.all().select_related('session').order_by('-start_date') 
@@ -1964,6 +1951,7 @@ def broadsheets(request):
     return render(request, 'setup/termly_broadsheets.html', {'page_obj': page_obj})
 
 @login_required
+@user_passes_test(is_admin)
 def termly_broadsheet(request, term_id):
     term = get_object_or_404(Term.objects.select_related('session'), id=term_id)
     session = term.session
@@ -2043,6 +2031,7 @@ def termly_broadsheet(request, term_id):
 
 
 @login_required
+@user_passes_test(is_admin)
 def approve_termly_broadsheet(request, term_id, class_id):
     if request.method != "POST":
         return JsonResponse({'error': "Invalid request method."}, status=400)
@@ -2060,6 +2049,7 @@ def approve_termly_broadsheet(request, term_id, class_id):
 
 
 @login_required
+@user_passes_test(is_admin)
 def archive_termly_broadsheet(request, term_id):
     term = get_object_or_404(Term, id=term_id)
     results = Result.objects.filter(term=term)
@@ -2071,13 +2061,15 @@ def archive_termly_broadsheet(request, term_id):
     return JsonResponse({'error': "Invalid request"}, status=400)
 
 
-@user_passes_test(lambda u: u.is_superuser)
+@login_required
+@user_passes_test(is_admin)
 def sessional_broadsheets(request):
     sessions = Session.objects.all().order_by('-start_date')
     return render(request, 'setup/sessional_broadsheets.html', {'sessions': sessions})
 
 
-@user_passes_test(lambda u: u.is_superuser)
+@login_required
+@user_passes_test(is_admin)
 def admin_sessional_broadsheet(request, session_id):
     session = get_object_or_404(Session, id=session_id)
     terms_in_session = Term.objects.filter(session=session).order_by('start_date')
@@ -2164,7 +2156,8 @@ def admin_sessional_broadsheet(request, session_id):
     return render(request, 'setup/admin_sessional_broadsheet.html', context)
 
 
-@user_passes_test(lambda u: u.is_superuser)
+@login_required
+@user_passes_test(is_admin)
 def approve_sessional_broadsheet(request, session_id, class_id):
     if request.method != "POST":
         return JsonResponse({'error': "Invalid request method."}, status=400)
@@ -2216,10 +2209,11 @@ def approve_sessional_broadsheet(request, session_id, class_id):
         return JsonResponse({'message': message_text, 'updated_count': 0})
 
 
-@user_passes_test(lambda u: u.is_superuser)
+@login_required
+@user_passes_test(is_admin)
 def archive_sessional_broadsheet(request, session_id):
 
-    session = get_object_or_404(Session, session_id)
+    session = get_object_or_404(Session, id=session_id)
     results = SubjectResult.objects.filter(session=session)
 
     if request.method == "POST":
@@ -2418,7 +2412,7 @@ class StudentFeeRecordListView(AdminRequiredMixin, ListView):
 
 
         # Base queryset filtered by the target term
-        queryset = StudentFeeRecord.objects.filter(term=target_term)
+        queryset = StudentFeeRecord.objects.filter(term=target_term, student__status='active')
 
         # Further filter by class if specified
         target_class = None

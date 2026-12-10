@@ -1,11 +1,22 @@
-{% extends 'base.html' %}
-
-{% block content %}
-<div class="container text-center py-5">
-    <h1 class="display-3 text-danger">An issue occured - Server Error</h1>
-    <p class="lead mb-4">
-        Something went wrong on our end. We’re working on fixing it.
-    </p>
-    <a href="{% url 'home' %}" class="btn btn-primary">Go Back Home</a>
-</div>
-{% endblock %}
+<!DOCTYPE html>
+{# Standalone on purpose: a 500 page that depends on base.html can fail again and hide the real error. #}
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Server Error | LearnSwift Academia</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f3f7f4; color: #143b35; margin: 0; display: grid; min-height: 100vh; place-items: center; text-align: center; }
+    main { max-width: 32rem; padding: 2rem; }
+    a { color: #087f72; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Something went wrong on our end</h1>
+    <p>The problem has been logged and we are working on it. Please try again shortly.</p>
+    <p><a href="/">Go back home</a></p>
+  </main>
+</body>
+</html>

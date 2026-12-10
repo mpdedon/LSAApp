@@ -17,6 +17,12 @@ document.addEventListener('DOMContentLoaded', function() {
              mainContentPadding.style.paddingTop = navbarHeight + 'px';
         }
 
+        if (!navbar.classList.contains('navbar-home')) {
+            navbar.classList.remove('navbar-scrolled', 'navbar-transparent', 'navbar-light');
+            navbar.classList.add('navbar-dark');
+            return;
+        }
+
         if (window.scrollY > 50) { // Adjust scroll threshold (50px) as needed
             navbar.classList.add('navbar-scrolled');
             navbar.classList.remove('navbar-transparent');

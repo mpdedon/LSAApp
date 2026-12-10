@@ -1,0 +1,9 @@
+{% if form.errors %}
+<div class="alert alert-danger mt-3" role="alert">
+    <strong>Please correct the following:</strong>
+    <ul class="mb-0">
+        {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+        {% for field in form %}{% for error in field.errors %}<li><strong>{{ field.label }}:</strong> {{ error }}</li>{% endfor %}{% endfor %}
+    </ul>
+</div>
+{% endif %}

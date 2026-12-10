@@ -129,6 +129,36 @@
                     </a>
                 {% endif %}
             </div>
+            {% if target_user.pk != request.user.pk %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <form method="post" action="{% url 'change_user_role' target_user.id %}" class="d-flex gap-2 align-items-center">
+                    {% csrf_token %}
+                    <label class="small text-muted mb-0">Role:</label>
+                    <select name="role" class="form-select form-select-sm" style="width: auto;">
+                        {% for role_value, role_label in target_user.USER_ROLES %}
+                            <option value="{{ role_value }}" {% if role_value == target_user.role %}selected{% endif %}>{{ role_label }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-outline-primary" onclick="return confirm('Change this user\'s role?')">
+                        <i class="bi bi-arrow-repeat me-1"></i>Update Role
+                    </button>
+                </form>
+                {% if profile %}
+                <form method="post" action="{% url 'change_profile_status' target_user.id %}" class="d-flex gap-2 align-items-center">
+                    {% csrf_token %}
+                    <label class="small text-muted mb-0">Status:</label>
+                    <select name="status" class="form-select form-select-sm" style="width: auto;">
+                        {% for status_value, status_label in profile.STATUS_CHOICES %}
+                            <option value="{{ status_value }}" {% if status_value == profile.status %}selected{% endif %}>{{ status_label }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-outline-secondary" onclick="return confirm('Change this profile\'s status?')">
+                        <i class="bi bi-arrow-repeat me-1"></i>Update Status
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+            {% endif %}
         </div>
 
         <!-- Account Information -->

@@ -1,11 +1,22 @@
-{% extends 'base.html' %}
-
-{% block content %}
-<div class="container text-center py-5">
-    <h1 class="display-3 text-warning">400 - Bad Request</h1>
-    <p class="lead mb-4">
-        The request could not be understood by the server due to malformed syntax.
-    </p>
-    <a href="{% url 'home' %}" class="btn btn-primary">Go Back Home</a>
-</div>
-{% endblock %}
+<!DOCTYPE html>
+{# Standalone on purpose: extending base.html calls build_absolute_uri, which re-raises DisallowedHost. #}
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Bad Request | LearnSwift Academia</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f3f7f4; color: #143b35; margin: 0; display: grid; min-height: 100vh; place-items: center; text-align: center; }
+    main { max-width: 32rem; padding: 2rem; }
+    a { color: #087f72; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Bad Request</h1>
+    <p>We could not process that request. If you followed a link, please check the address and try again.</p>
+    <p><a href="/">Go back home</a></p>
+  </main>
+</body>
+</html>

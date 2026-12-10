@@ -1,6 +1,7 @@
 from django import forms
 from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from core.models import Student, CustomUser, Guardian, Class, Message
 
 class StudentRegistrationForm(UserCreationForm):
@@ -105,23 +106,27 @@ class StudentRegistrationForm(UserCreationForm):
         return email
 
     def save(self, commit=True):
-        if self.is_update:
-            # For updates, just update the user instance directly
-            user = self.instance
-            user.username = self.cleaned_data['username']
-            user.email = self.cleaned_data['email']
-            user.first_name = self.cleaned_data['first_name']
-            user.last_name = self.cleaned_data['last_name']
-        else:
-            # For new users, use the parent's save method
-            user = super().save(commit=False)
-            user.role = 'student'  # Assign the 'student' role only for new users
+        with transaction.atomic():
+            if self.is_update:
+                user = self.instance
+                user.username = self.cleaned_data['username']
+                user.email = self.cleaned_data['email']
+                user.first_name = self.cleaned_data['first_name']
+                user.last_name = self.cleaned_data['last_name']
+            else:
+                user = super().save(commit=False)
+                user.role = 'student'
 
-        if commit:
-            user.save()
+            if commit:
+                user.save()
 
-        if hasattr(self, 'student_instance') and self.student_instance:
-            student = self.student_instance
+            if self.student_instance:
+                student = self.student_instance
+            elif commit:
+                student, _ = Student.objects.get_or_create(user=user)
+            else:
+                student = Student(user=user)
+
             student.date_of_birth = self.cleaned_data['date_of_birth']
             student.gender = self.cleaned_data['gender']
             student.student_guardian = self.cleaned_data['student_guardian']
@@ -131,18 +136,8 @@ class StudentRegistrationForm(UserCreationForm):
             student.current_class = self.cleaned_data['current_class']
             if commit:
                 student.save()
-        else:
-            student = Student.objects.create(
-                user=user,
-                date_of_birth=self.cleaned_data.get('date_of_birth'),  
-                gender=self.cleaned_data.get('gender'),
-                student_guardian=self.cleaned_data.get('student_guardian'),
-                profile_image=self.cleaned_data.get('profile_image'),
-                relationship=self.cleaned_data.get('relationship'),
-                current_class=self.cleaned_data.get('current_class')
-            )
 
-        return student
+            return student
 
 
 class MessageForm(forms.ModelForm):

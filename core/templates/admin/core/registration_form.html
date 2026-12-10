@@ -1,0 +1,42 @@
+{% extends base_template|default:"admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block breadcrumbs %}
+{% if is_profile_changelist %}{{ block.super }}{% else %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+  &rsaquo; <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; {{ title }}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block object-tools-items %}
+{{ block.super }}
+{% if is_profile_changelist and can_attach_existing %}
+<li><a href="{{ legacy_url }}">Attach an existing user</a></li>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+{% if is_profile_changelist %}{{ block.super }}{% else %}
+<div id="content-main">
+  <p>Create an account and its {{ opts.verbose_name }} profile together.</p>
+  <p>Already have a matching account without a profile? <a href="{{ legacy_url }}">Attach an existing user</a>.</p>
+  <form method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <fieldset class="module aligned">
+      {% for field in form %}
+      <div class="form-row{% if field.errors %} errors{% endif %}">
+        {{ field.errors }}
+        <div>{{ field.label_tag }} {{ field }}</div>
+        {% if field.help_text %}<div class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text|safe }}</div>{% endif %}
+      </div>
+      {% endfor %}
+    </fieldset>
+    <div class="submit-row"><input type="submit" value="{% translate 'Register' %}" class="default"></div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

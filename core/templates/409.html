@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}Could not save | LearnSwift Academia{% endblock %}
+
+{% block content %}
+<div class="container text-center py-5">
+    <h1 class="h2 text-warning">This could not be saved</h1>
+    <p class="lead mb-4">
+        The details clash with a record that already exists, for example a duplicate ID number or name.
+        Nothing was changed. Please go back, review what you entered, and try again.
+    </p>
+    <a href="javascript:history.back()" class="btn btn-primary me-2">Go back to the form</a>
+    <a href="{% url 'home' %}" class="btn btn-outline-secondary">Home</a>
+</div>
+{% endblock %}

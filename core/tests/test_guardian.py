@@ -14,6 +14,7 @@ from ..models import (
     Message, Notification, AcademicAlert, Result, SessionalResult, 
     FeeAssignment, StudentFeeRecord, FinancialRecord 
 )
+from lsalms.models import Course, CourseEnrollment
 
 class GuardianDashboardComprehensiveTest(TestCase):
 
@@ -104,6 +105,14 @@ class GuardianDashboardComprehensiveTest(TestCase):
         cls.alert = AcademicAlert.objects.create(student=cls.student2, alert_type='assessment_available', title="Poetry Test is Live", due_date=timezone.now() + timedelta(days=10), related_object_id=cls.assessment1.id)
         cls.notification = Notification.objects.create(audience='guardian', message="Parent-Teacher meeting next Friday.")
         cls.message_thread = Message.objects.create(sender=cls.teacher_user, recipient=cls.guardian_user, title="Meeting about Rajab", content="Can we chat?")
+        cls.expired_course = Course.objects.create(
+            title='Archived online science', course_type='EXTERNAL', status='PUBLISHED'
+        )
+        CourseEnrollment.objects.create(
+            student=cls.student1,
+            course=cls.expired_course,
+            subscription_end_date=timezone.now().date() - timedelta(days=1),
+        )
 
         cls.client = Client()
         cls.dashboard_url = reverse('guardian_dashboard')
@@ -129,6 +138,7 @@ class GuardianDashboardComprehensiveTest(TestCase):
         response = self.client.get(self.dashboard_url)
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'guardian/guardian_dashboard.html')
+        self.assertContains(response, 'main-navbar navbar-solid py-3')
         
     def test_context_contains_correct_wards(self):
         response = self.client.get(self.dashboard_url)
@@ -203,3 +213,67 @@ class GuardianDashboardComprehensiveTest(TestCase):
         self.assertEqual(response.context['message_threads'].count(), 1)
         self.assertIn(self.message_thread, response.context['message_threads'])
         self.assertEqual(response.context['unread_message_count'], 1)
+
+    def test_action_alerts_use_start_routes_and_hide_completed_tasks(self):
+        response = self.client.get(self.dashboard_url)
+        action_alerts = response.context['action_required_alerts']
+
+        assessment_alert = next(
+            alert for alert in action_alerts if alert['instance'].pk == self.alert.pk
+        )
+        self.assertEqual(
+            assessment_alert['action_url'],
+            f"{reverse('start_assessment', args=[self.assessment1.pk])}?student_id={self.student2.pk}",
+        )
+        self.assertFalse(any(
+            alert['instance'].student_id == self.student1.pk
+            and alert['instance'].alert_type == 'assignment_available'
+            for alert in action_alerts
+        ))
+
+    def test_dashboard_renders_a_single_global_communication_center(self):
+        response = self.client.get(self.dashboard_url)
+
+        self.assertContains(response, self.message_thread.title)
+        self.assertContains(response, 'id="family-communication"')
+        self.assertEqual(response.content.decode().count('guardianCommTabs-'), 1)
+
+    def test_dashboard_renders_single_level_ward_workspace(self):
+        response = self.client.get(self.dashboard_url)
+
+        self.assertContains(response, 'id="ward-tabs"')
+        self.assertContains(response, f'id="ward-{self.student1.pk}"')
+        self.assertContains(response, f'id="ward-{self.student2.pk}"')
+        self.assertContains(response, 'Finance &amp; Reports')
+        self.assertContains(response, 'id="family-communication"')
+        self.assertContains(response, 'Needs your attention')
+        self.assertContains(response, 'Recent outcomes')
+
+    def test_dashboard_keeps_expired_courses_visible_as_history(self):
+        response = self.client.get(self.dashboard_url)
+        course_data = response.context['lms_student_data'][self.student1.pk]
+
+        self.assertIn(self.expired_course, [enrollment.course for enrollment in course_data['history']])
+        self.assertContains(response, 'Course history')
+        self.assertContains(response, 'Online access ended')
+
+    def test_dashboard_action_centre_has_accessible_collapse_control(self):
+        response = self.client.get(self.dashboard_url)
+
+        self.assertContains(response, 'data-bs-target="#guardian-action-centre-content"')
+        self.assertContains(response, 'aria-controls="guardian-action-centre-content"')
+        self.assertContains(response, 'id="guardian-action-centre-content"')
+    def test_dashboard_profile_link_uses_self_service_profile(self):
+        response = self.client.get(self.dashboard_url)
+
+        self.assertContains(response, reverse('profile'))
+        self.assertNotContains(response, reverse('guardian_update', args=[self.guardian.pk]))
+
+    def test_sessional_report_label_does_not_depend_on_term_result(self):
+        term_result = Result.objects.get(pk=self.term_result.pk)
+        term_result.is_published = False
+        term_result.save(update_fields=['is_published'])
+
+        response = self.client.get(self.dashboard_url)
+
+        self.assertContains(response, f'{self.session.name} report')

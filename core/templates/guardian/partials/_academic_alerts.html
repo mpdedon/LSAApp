@@ -1,114 +1,38 @@
 {% load humanize %}
 
-<div class="card-header bg-light d-flex justify-content-between align-items-center">
-    <h5 class="mb-0"><i class="bi bi-exclamation-triangle-fill me-2 text-danger"></i>Academic Alerts & Updates</h5>
-    {# Optional: Link to a full alerts page #}
-    <a href="#" class="btn btn-sm btn-outline-secondary">View All</a>
-</div>
-<div class="card-body p-0"> {# Remove padding to let list-group be flush with card edges #}
-    <ul class="nav nav-tabs nav-justified" id="alertTab" role="tablist">
-        <li class="nav-item" role="presentation">
-            <button class="nav-link active" id="action-required-tab" data-bs-toggle="tab" data-bs-target="#action-required-panel" type="button" role="tab">
-                Action Required
-                {% if action_required_alerts|length > 0 %}
-                    <span class="badge rounded-pill bg-danger ms-1">{{ action_required_alerts|length }}</span>
-                {% endif %}
-            </button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="recent-updates-tab" data-bs-toggle="tab" data-bs-target="#recent-updates-panel" type="button" role="tab">
-                Recent Updates
-            </button>
-        </li>
-    </ul>
-
-    <div class="tab-content" id="alertTabContent">
-        <!-- Action Required Tab Pane -->
-        <div class="tab-pane fade show active" id="action-required-panel" role="tabpanel">
-            {% if action_required_alerts %}
-                <div class="list-group list-group-flush">
-                    {% for alert_data in action_required_alerts %}
-                        {% with alert=alert_data.instance %}
-                        <div class="list-group-item p-3">
-                            <div class="d-flex align-items-center">
-                                <div class="me-3">
-                                    <div class="avatar-placeholder bg-primary text-white" title="{{ alert.student.user.get_full_name }}">
-                                        {{ alert.student.user.first_name.0 }}{{ alert.student.user.last_name.0 }}
-                                    </div>
-                                </div>
-                                <div class="flex-grow-1">
-                                    <div class="d-flex w-100 justify-content-between">
-                                        <h6 class="mb-1">{{ alert.title }}</h6>
-                                        <small class="text-muted text-nowrap">{{ alert.created_at|naturaltime }}</small>
-                                    </div>
-                                    <p class="mb-2 small text-muted">{{ alert.summary|truncatewords:20 }}</p>
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <small class="text-danger fw-bold"><i class="bi bi-calendar-x me-1"></i>Due: {{ alert.due_date|date:"D, d M Y" }}</small>
-                                        <div class="alert-actions">
-                                            {% if alert.alert_type == 'assessment_available' %}
-                                                <a href="{% url 'submit_assessment' alert.related_object_id %}?student_id={{ alert.student.pk }}" class="btn btn-sm btn-warning">Take Assessment</a>
-                                            {% elif alert.alert_type == 'exam_available' %}
-                                                <a href="{% url 'submit_exam' alert.related_object_id %}?student_id={{ alert.student.pk }}" class="btn btn-sm btn-success">Start Exam</a>
-                                            {% elif alert.alert_type == 'assignment_available' %}
-                                                <a href="{% url 'submit_assignment' alert.related_object_id %}?student_id={{ alert.student.pk }}" class="btn btn-sm btn-info">View & Submit</a>
-                                            {% endif %}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        {% endwith %}
-                    {% endfor %}
+<div class="guardian-alerts">
+    <header class="guardian-alerts__header">
+        <div><h2><i class="bi bi-lightning-charge-fill me-2 text-danger"></i>Action centre</h2><p>Tasks that need your attention and the newest academic outcomes.</p></div>
+        <div class="d-flex align-items-center gap-2"><span class="guardian-alerts__count"><i class="bi bi-exclamation-circle"></i>{{ action_required_alerts|length }} open</span><button class="guardian-alerts__toggle" type="button" data-bs-toggle="collapse" data-bs-target="#guardian-action-centre-content" aria-expanded="true" aria-controls="guardian-action-centre-content">Collapse <i class="bi bi-chevron-up"></i></button></div>
+    </header>
+    <div class="collapse show" id="guardian-action-centre-content"><div class="guardian-alerts__grid">
+        <section class="guardian-alerts__column" aria-labelledby="action-required-heading">
+            <h3 class="guardian-alerts__heading" id="action-required-heading"><i class="bi bi-check2-square"></i>Needs your attention</h3>
+            {% for alert_data in action_required_alerts %}
+                {% with alert=alert_data.instance %}
+                <div class="guardian-alerts__item">
+                    <span class="guardian-alerts__avatar" title="{{ alert.student.user.get_full_name }}">{{ alert.student.user.first_name.0 }}{{ alert.student.user.last_name.0 }}</span>
+                    <div class="guardian-alerts__copy"><p class="guardian-alerts__title">{{ alert.title }}</p><p class="guardian-alerts__meta">{{ alert.student.user.get_full_name }} | {{ alert.summary|default:"Academic task available"|truncatewords:12 }}</p>{% if alert.due_date %}<p class="guardian-alerts__due"><i class="bi bi-calendar-event me-1"></i>Due {{ alert.due_date|date:"D, d M" }}</p>{% endif %}</div>
+                    <div class="guardian-alerts__action"><a href="{{ alert_data.action_url }}" class="btn btn-primary">{{ alert_data.action_label }}</a></div>
                 </div>
-            {% else %}
-                <div class="text-center p-4 text-muted">
-                    <i class="bi bi-check2-circle fs-2 text-success mb-2"></i>
-                    <p class="mb-0">All caught up! No pending actions required.</p>
+                {% endwith %}
+            {% empty %}
+            <div class="guardian-alerts__empty"><i class="bi bi-check2-circle"></i><span>Nothing is waiting for you right now.</span></div>
+            {% endfor %}
+        </section>
+        <section class="guardian-alerts__column" aria-labelledby="recent-updates-heading">
+            <h3 class="guardian-alerts__heading" id="recent-updates-heading"><i class="bi bi-stars"></i>Recent outcomes</h3>
+            {% for alert_data in recent_update_alerts %}
+                {% with alert=alert_data.instance %}
+                <div class="guardian-alerts__item">
+                    <span class="guardian-alerts__avatar" title="{{ alert.student.user.get_full_name }}">{{ alert.student.user.first_name.0 }}{{ alert.student.user.last_name.0 }}</span>
+                    <div class="guardian-alerts__copy"><p class="guardian-alerts__title">{{ alert.title }}</p><p class="guardian-alerts__meta">{{ alert.student.user.get_full_name }} | {{ alert.get_alert_type_display }} | {{ alert.date_created|naturaltime }}</p></div>
+                    <div class="guardian-alerts__action"><a href="{{ alert_data.action_url }}" class="btn btn-outline-primary">{{ alert_data.action_label }}</a></div>
                 </div>
-            {% endif %}
-        </div>
-
-        <!-- Recent Updates Tab Pane -->
-        <div class="tab-pane fade" id="recent-updates-panel" role="tabpanel">
-            {% if recent_update_alerts %}
-                 <div class="list-group list-group-flush">
-                    {% for alert_data in recent_update_alerts %}
-                        {% with alert=alert_data.instance cleaned_display_type=alert_data.cleaned_display_type %}
-                        <div class="list-group-item p-3">
-                            <div class="d-flex align-items-center">
-                                <div class="me-3">
-                                    <div class="avatar-placeholder bg-secondary text-white" title="{{ alert.student.user.get_full_name }}">
-                                        {{ alert.student.user.first_name.0 }}{{ alert.student.user.last_name.0 }}
-                                    </div>
-                                </div>
-                                <div class="flex-grow-1">
-                                     <div class="d-flex w-100 justify-content-between">
-                                        <h6 class="mb-1 text-muted">{{ alert.title }}</h6>
-                                        <small class="text-muted text-nowrap">{{ alert.created_at|naturaltime }}</small>
-                                     </div>
-                                     <div class="d-flex justify-content-between align-items-center mt-2">
-                                         <span class="badge bg-light text-dark">{{ cleaned_display_type }}</span>
-                                         <div class="alert-actions">
-                                             {% if alert_data.is_overdue %}
-                                                <span class="badge bg-danger">Overdue</span>
-                                             {% elif alert.alert_type == 'assessment_submission' and alert.related_object_id %}
-                                                <a href="{% url 'view_assessment_result' alert.related_object_id %}" class="btn btn-sm btn-outline-info">View Result</a>
-                                             {% elif alert.alert_type == 'exam_submission' and alert.related_object_id %}
-                                                <a href="{% url 'view_exam_result' alert.related_object_id %}" class="btn btn-sm btn-outline-info">View Result</a>
-                                             {% elif alert.alert_type == 'assignment_submission' and alert.related_object_id %}
-                                                <a href="{% url 'view_assignment_result' alert.related_object_id %}" class="btn btn-sm btn-outline-info">View Result</a>
-                                             {% endif %}
-                                         </div>
-                                     </div>
-                                </div>
-                            </div>
-                        </div>
-                        {% endwith %}
-                    {% endfor %}
-                </div>
-            {% else %}
-                <div class="text-center p-4 text-muted"><p class="mb-0">No recent updates.</p></div>
-            {% endif %}
-        </div>
-    </div>
+                {% endwith %}
+            {% empty %}
+            <div class="guardian-alerts__empty"><i class="bi bi-clock-history"></i><span>New marks and submissions will appear here.</span></div>
+            {% endfor %}
+        </section>
+    </div></div>
 </div>

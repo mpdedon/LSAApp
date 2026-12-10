@@ -235,7 +235,7 @@
         </div>
     </div>
 
-    <form method="POST" enctype="multipart/form-data" id="wizardForm">
+    <form method="POST" enctype="multipart/form-data" id="wizardForm" novalidate>
         {% csrf_token %}
         
         <div class="wizard-body">
@@ -385,18 +385,7 @@
                 </div>
             </div>
 
-            {% if form.errors %}
-            <div class="alert alert-danger mt-3">
-                <strong>Please correct the following errors:</strong>
-                <ul class="mb-0">
-                    {% for field, errors in form.errors.items %}
-                        {% for error in errors %}
-                            <li>{{ field }}: {{ error }}</li>
-                        {% endfor %}
-                    {% endfor %}
-                </ul>
-            </div>
-            {% endif %}
+            {% include 'auth/_form_error_summary.html' %}
         </div>
 
         <!-- Navigation Footer -->
@@ -416,7 +405,7 @@
 </div>
 
 <script>
-    let currentStep = 1;
+    let currentStep = {{ registration_error_step|default:1 }};
     const totalSteps = 4;
 
     // Add form-control classes

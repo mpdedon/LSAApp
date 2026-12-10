@@ -5,6 +5,7 @@ import random
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.mixins import UserPassesTestMixin
 from django.contrib import messages
 from django.http import HttpResponse, Http404, HttpResponseNotAllowed
 from django.views import View
@@ -13,23 +14,47 @@ from django.db.models import Q
 from datetime import timedelta
 from decimal import Decimal
 from django.utils import timezone
-from django.views.decorators.csrf import csrf_exempt
 from core.models import Student, Assignment, AssignmentSubmission, Teacher, CustomUser, Message
 from core.models import Assessment, AssessmentSubmission, Exam, ExamSubmission
 from .forms import StudentRegistrationForm, MessageForm, ReplyForm
 from core.assignment.forms import AssignmentSubmissionForm
 from core.utils import build_question_result, extract_submission_answer, question_answer_is_correct
+from core.registration import save_registration_form
 
 
 # Student Views
+
+def _user_can_submit_for_student(user, student):
+    return user == student.user or (
+        hasattr(user, 'guardian') and user.guardian.students.filter(pk=student.pk).exists()
+    )
+
+
+def _result_answers_as_dict(answers):
+    if isinstance(answers, dict):
+        return answers
+    if isinstance(answers, str):
+        try:
+            parsed_answers = json.loads(answers)
+        except json.JSONDecodeError:
+            return {}
+        return parsed_answers if isinstance(parsed_answers, dict) else {}
+    return {}
+
+
+class AdminRequiredMixin(UserPassesTestMixin):
+    def test_func(self):
+        user = self.request.user
+        return user.is_authenticated and (user.role == 'admin' or user.is_superuser)
 
 def StudentRegisterView(request):
     if request.method == 'POST':
         form = StudentRegistrationForm(request.POST, request.FILES)
         if form.is_valid():
-            user = form.save()
-            login(request, user)
-            return redirect('student_dashboard')
+            student = save_registration_form(form)
+            if student:
+                login(request, student.user)
+                return redirect('student_dashboard')
     else:
         form = StudentRegistrationForm()
     return render(request, 'student/register.html', {'form': form})
@@ -38,8 +63,8 @@ def StudentProfileView(request):
     if request.method == 'POST':
         form = StudentRegistrationForm(request.POST, request.FILES, instance=request.user)
         if form.is_valid():
-            form.save()
-            return redirect('student_dashboard')
+            if save_registration_form(form):
+                return redirect('student_dashboard')
     else:
         form = StudentRegistrationForm(instance=request.user)
     return render(request, 'student/profile.html', {'form': form})
@@ -51,7 +76,7 @@ def student_dashboard(request):
     # Add any data for students
     return render(request, 'student_dashboard.html')
     
-class StudentListView(View):
+class StudentListView(AdminRequiredMixin, View):
     template_name = 'student/student_list.html'
 
     def get(self, request, *args, **kwargs):
@@ -103,7 +128,7 @@ class StudentListView(View):
             'per_page': per_page,
         })
 
-class BulkUpdateStudentsView(View):
+class BulkUpdateStudentsView(AdminRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
         selected_students = request.POST.getlist("selected_students")
@@ -173,7 +198,7 @@ class BulkUpdateStudentsView(View):
         return redirect("student_list")
 
 
-class StudentCreateView(View):
+class StudentCreateView(AdminRequiredMixin, View):
     template_name = 'student/student_form.html'
 
     def get(self, request, *args, **kwargs):
@@ -184,13 +209,11 @@ class StudentCreateView(View):
     def post(self, request, *args, **kwargs):
         form = StudentRegistrationForm(request.POST, request.FILES)
         if form.is_valid():
-            form.save()
-            return redirect('student_list')
-        else:
-            print("Form is NOT valid. Errors: ", form.errors)
+            if save_registration_form(form):
+                return redirect('student_list')
         return render(request, self.template_name, {'form': form})
 
-class StudentUpdateView(View):
+class StudentUpdateView(AdminRequiredMixin, View):
     template_name = 'student/student_form.html'
 
     def get(self, request, pk, *args, **kwargs):
@@ -203,19 +226,19 @@ class StudentUpdateView(View):
         form = StudentRegistrationForm(request.POST, request.FILES, instance=student.user, student_instance=student, is_update=True)
 
         if form.is_valid():
-            form.save()  # This will save both user and student
-            return redirect('student_detail', pk=student.pk)
+            if save_registration_form(form):
+                return redirect('student_detail', pk=student.pk)
 
         return render(request, self.template_name, {'form': form, 'is_update': True, 'student': student})
 
-class StudentDetailView(View):
+class StudentDetailView(AdminRequiredMixin, View):
     template_name = 'student/student_detail.html'
 
     def get(self, request, pk, *args, **kwargs):
         student = get_object_or_404(Student, pk=pk)
         return render(request, self.template_name, {'student': student})
 
-class StudentDeleteView(View):
+class StudentDeleteView(AdminRequiredMixin, View):
     template_name = 'student/student_confirm_delete.html'
 
     def get(self, request, pk, *args, **kwargs):
@@ -423,6 +446,8 @@ def start_assignment(request, assignment_id):
 def take_assignment(request, submission_id):
     """STEP 2: The main page where the student takes the assignment."""
     submission = get_object_or_404(AssignmentSubmission.objects.select_related('assignment', 'student__user'), id=submission_id)
+    if not _user_can_submit_for_student(request.user, submission.student):
+        raise Http404
     assignment = submission.assignment
 
     if submission.is_completed:
@@ -448,7 +473,9 @@ def take_assignment(request, submission_id):
 
 def _process_and_save_assignment_submission(request, submission_id):
     """Internal helper to process POST data for both regular and beacon submissions."""
-    submission = get_object_or_404(AssignmentSubmission, id=submission_id)
+    submission = get_object_or_404(AssignmentSubmission.objects.select_related('student__user'), id=submission_id)
+    if not _user_can_submit_for_student(request.user, submission.student):
+        raise Http404
     if submission.is_completed:
         return submission, False
 
@@ -486,7 +513,7 @@ def submit_assignment(request, submission_id):
     return redirect('guardian_dashboard' if hasattr(request.user, 'guardian') else 'student_dashboard')
 
 
-@csrf_exempt
+@login_required
 def autosubmit_beacon_assignment(request, submission_id):
     """STEP 4: Handles background submissions from browser closure."""
     if request.method != 'POST':
@@ -568,6 +595,8 @@ def start_assessment(request, assessment_id):
 def take_assessment(request, submission_id):
     """STEP 2: The main page where the student takes the timed assessment."""
     submission = get_object_or_404(AssessmentSubmission.objects.select_related('assessment', 'student__user'), id=submission_id)
+    if not _user_can_submit_for_student(request.user, submission.student):
+        raise Http404
     assessment = submission.assessment
 
     if submission.is_completed:
@@ -600,7 +629,9 @@ def take_assessment(request, submission_id):
 
 def _process_and_save_assessment_submission(request, submission_id):
     """Internal helper to process POST data for both regular and beacon submissions."""
-    submission = get_object_or_404(AssessmentSubmission, id=submission_id)
+    submission = get_object_or_404(AssessmentSubmission.objects.select_related('student__user'), id=submission_id)
+    if not _user_can_submit_for_student(request.user, submission.student):
+        raise Http404
     if submission.is_completed:
         return submission, False
 
@@ -649,7 +680,7 @@ def submit_assessment(request, submission_id):
     return redirect('guardian_dashboard' if hasattr(request.user, 'guardian') else 'student_dashboard')
 
 
-@csrf_exempt
+@login_required
 def autosubmit_beacon_assessment(request, submission_id):
     """STEP 4: Handles background submissions from browser closure."""
     if request.method != 'POST':
@@ -709,6 +740,8 @@ def start_exam(request, exam_id):
 def take_exam(request, submission_id):
     """STEP 2: The main page where the student takes the timed exam."""
     submission = get_object_or_404(ExamSubmission.objects.select_related('exam', 'student__user'), id=submission_id)
+    if not _user_can_submit_for_student(request.user, submission.student):
+        raise Http404
     exam = submission.exam
 
     if submission.is_completed:
@@ -741,7 +774,9 @@ def take_exam(request, submission_id):
 
 def _process_and_save_exam_submission(request, submission_id):
     """Internal helper to process POST data for both regular and beacon submissions."""
-    submission = get_object_or_404(ExamSubmission, id=submission_id)
+    submission = get_object_or_404(ExamSubmission.objects.select_related('student__user'), id=submission_id)
+    if not _user_can_submit_for_student(request.user, submission.student):
+        raise Http404
     if submission.is_completed:
         return submission, False
 
@@ -790,7 +825,7 @@ def submit_exam(request, submission_id):
     return redirect('guardian_dashboard' if hasattr(request.user, 'guardian') else 'student_dashboard')
 
 
-@csrf_exempt
+@login_required
 def autosubmit_beacon_exam(request, submission_id):
     """STEP 4: Handles background submissions from browser closure."""
     if request.method != 'POST':
@@ -996,12 +1031,7 @@ def view_assignment_result(request, submission_id):
     questions = assignment.questions.all()
     
     # --- THE DEFENSIVE FIX: Handle incorrectly saved data ---
-    student_answers = submission.answers
-    if isinstance(student_answers, str):
-        try:
-            student_answers = json.loads(student_answers)
-        except json.JSONDecodeError:
-            student_answers = {} # Default to empty dict if the string is invalid
+    student_answers = _result_answers_as_dict(submission.answers)
 
     # Now, `student_answers` is guaranteed to be a dictionary
     
@@ -1041,10 +1071,7 @@ def view_assessment_result(request, submission_id):
     questions = assessment.questions.all()
     
     # Defensively handle the 'answers' field
-    student_answers = submission.answers
-    if isinstance(student_answers, str):
-        try: student_answers = json.loads(student_answers)
-        except json.JSONDecodeError: student_answers = {}
+    student_answers = _result_answers_as_dict(submission.answers)
 
     # Prepare data for the template (your logic here is good)
     results_data = []
@@ -1079,10 +1106,7 @@ def view_exam_result(request, submission_id):
     questions = exam.questions.all()
     
     # Defensively handle the 'answers' field
-    student_answers = submission.answers
-    if isinstance(student_answers, str):
-        try: student_answers = json.loads(student_answers)
-        except json.JSONDecodeError: student_answers = {}
+    student_answers = _result_answers_as_dict(submission.answers)
 
     # Prepare data for the template
     results_data = []

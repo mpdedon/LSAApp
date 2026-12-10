@@ -25,6 +25,7 @@ from core.forms import NonAcademicSkillsForm
 from core.assignment.forms import AssignmentForm, QuestionForm
 from core.assessment.forms import AssessmentForm, OnlineQuestionForm
 from core.exams.forms import ExamForm, OnlineQuestion
+from core.registration import save_registration_form
 import logging
 
 logger = logging.getLogger(__name__)
@@ -297,7 +298,8 @@ def _process_new_assignment_questions(post_data, assignment):
 
 class AdminRequiredMixin(UserPassesTestMixin):
     def test_func(self):
-        return self.request.user.is_superuser
+        user = self.request.user
+        return user.is_authenticated and (user.role == 'admin' or user.is_superuser)
     
 def teacher_required(function):
     def wrap(request, *args, **kwargs):
@@ -314,9 +316,10 @@ def TeacherRegisterView(request):
     if request.method == 'POST':
         form = TeacherRegistrationForm(request.POST, request.FILES)
         if form.is_valid():
-            user = form.save()
-            login(request, user)
-            return redirect('teacher_dashboard')
+            teacher = save_registration_form(form)
+            if teacher:
+                login(request, teacher.user)
+                return redirect('teacher_dashboard')
     else:
         form = TeacherRegistrationForm()
     return render(request, 'teacher/register.html', {'form': form})
@@ -325,8 +328,8 @@ def TeacherProfileView(request):
     if request.method == 'POST':
         form = TeacherRegistrationForm(request.POST, request.FILES, instance=request.user)
         if form.is_valid():
-            form.save()
-            return redirect('teacher_dashboard')
+            if save_registration_form(form):
+                return redirect('teacher_dashboard')
     else:
         form = TeacherRegistrationForm(instance=request.user)
     return render(request, 'teacher/profile.html', {'form': form})
@@ -347,7 +350,7 @@ def teacher_dashboard(request):
     }
     return render(request, 'teacher/teacher_dashboard.html', context)
 
-class TeacherListView(View, AdminRequiredMixin):
+class TeacherListView(AdminRequiredMixin, View):
     template_name = 'teacher/teacher_list.html'
 
     def get(self, request, *args, **kwargs):
@@ -389,7 +392,7 @@ class TeacherListView(View, AdminRequiredMixin):
             }
         })
 
-class TeacherBulkActionView(View, AdminRequiredMixin):
+class TeacherBulkActionView(AdminRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         action = request.POST.get('action')
         selected_teachers = request.POST.getlist('selected_teachers')
@@ -415,18 +418,18 @@ class TeacherBulkActionView(View, AdminRequiredMixin):
 
         return redirect('teacher_list')
     
-class TeacherCreateView(View):
+class TeacherCreateView(AdminRequiredMixin, View):
     template_name = 'teacher/teacher_form.html'
 
     def get(self, request, *args, **kwargs):
-        form = TeacherRegistrationForm()
+        form = TeacherRegistrationForm(is_admin_create=True)
         return render(request, self.template_name, {'form': form})
 
     def post(self, request, *args, **kwargs):
-        form = TeacherRegistrationForm(request.POST)
+        form = TeacherRegistrationForm(request.POST, is_admin_create=True)
         if form.is_valid():
-            form.save()
-            return redirect('teacher_list')
+            if save_registration_form(form):
+                return redirect('teacher_list')
         return render(request, self.template_name, {'form': form})
 
 class TeacherUpdateView(LoginRequiredMixin, View):
@@ -458,19 +461,19 @@ class TeacherUpdateView(LoginRequiredMixin, View):
         form = TeacherRegistrationForm(request.POST, request.FILES, instance=teacher.user, teacher_instance=teacher, is_update=True)
         
         if form.is_valid():
-            form.save()  # This will save both user and teacher
-            return redirect('teacher_detail', pk=teacher.pk)
+            if save_registration_form(form):
+                return redirect('teacher_detail', pk=teacher.pk)
         
         return render(request, self.template_name, {'form': form, 'is_update': True, 'teacher': teacher})
  
-class TeacherDetailView(View):
+class TeacherDetailView(AdminRequiredMixin, View):
     template_name = 'teacher/teacher_detail.html'
 
     def get(self, request, pk, *args, **kwargs):
         teacher = get_object_or_404(Teacher, pk=pk)
         return render(request, self.template_name, {'teacher': teacher})
 
-class TeacherDeleteView(View):
+class TeacherDeleteView(AdminRequiredMixin, View):
     template_name = 'teacher/teacher_confirm_delete.html'
 
     def get(self, request, pk, *args, **kwargs):
@@ -1867,29 +1870,28 @@ def teacher_assessment_list(request):
 
 @login_required
 def assessment_submissions_list(request, assessment_id):
-    assessment = get_object_or_404(Assessment.objects.select_related('class_assigned__form_teacher__user'), id=assessment_id)
+    assessment = get_object_or_404(Assessment.objects.select_related('class_assigned'), id=assessment_id)
 
-    is_creator = assessment.created_by == request.user
-    is_form_teacher = hasattr(request.user, 'teacher') and assessment.class_assigned.form_teacher == request.user.teacher
-
-    if not (request.user.is_superuser or is_creator or is_form_teacher):
+    if not _user_can_edit_created_object(request.user, assessment):
         messages.error(request, "You are not authorized to view submissions for this assessment.")
         return redirect('teacher_dashboard')
 
-    # Get all enrolled students in the class
-    all_enrolled_students = assessment.class_assigned.enrolled_students.filter(status='active').select_related('user').order_by('user__last_name', 'user__first_name')
-
-    # Get all submissions for this assessment
-    submissions = AssessmentSubmission.objects.filter(assessment=assessment).select_related('student__user')
-    
-    # Build a dictionary mapping student ID to their submission (if exists)
-    submissions_map = {submission.student.pk: submission for submission in submissions}
-    
+    submissions = AssessmentSubmission.objects.filter(assessment=assessment).select_related(
+        'student__user'
+    ).order_by('student__user__last_name', 'student__user__first_name', 'attempt_number')
+    students_without_submissions = assessment.class_assigned.enrolled_students.filter(
+        status='active'
+    ).exclude(pk__in=submissions.values('student_id')).select_related('user').order_by(
+        'user__last_name', 'user__first_name'
+    )
     context = {
         'assessment': assessment,
         'submissions': submissions,
-        'all_enrolled_students': all_enrolled_students,
-        'submissions_map': submissions_map,
+        'students_without_submissions': students_without_submissions,
+        'completed_submission_count': submissions.filter(is_completed=True).count(),
+        'pending_manual_grade_count': submissions.filter(
+            requires_manual_review=True, is_graded=False
+        ).count(),
     }
     return render(request, 'assessment/assessment_submissions_list.html', context)
 
@@ -2265,33 +2267,28 @@ def teacher_exam_list(request):
 
 @login_required
 def exam_submissions_list(request, exam_id):
-    exam = get_object_or_404(Exam.objects.select_related('class_assigned__form_teacher__user'), id=exam_id)
+    exam = get_object_or_404(Exam.objects.select_related('class_assigned'), id=exam_id)
 
-    is_creator = exam.created_by == request.user
-    is_form_teacher = hasattr(request.user, 'teacher') and exam.class_assigned.form_teacher == request.user.teacher
-
-    if not (request.user.is_superuser or is_creator or is_form_teacher):
+    if not _user_can_edit_created_object(request.user, exam):
         messages.error(request, "You are not authorized to view submissions for this exam.")
         return redirect('teacher_dashboard')
 
-    # Get all enrolled students in the class
-    all_enrolled_students = exam.class_assigned.enrolled_students.filter(status='active').select_related('user').order_by('user__last_name', 'user__first_name')
-
-    # Get all submissions for this exam
-    submissions = ExamSubmission.objects.filter(exam=exam).select_related('student__user')
-    
-    # Build a dictionary mapping student ID to their submission (if exists)
-    submissions_map = {submission.student.pk: submission for submission in submissions}
-    
-    # Count submissions needing manual review
-    pending_manual_grade_count = submissions.filter(requires_manual_review=True, is_graded=False).count()
-    
+    submissions = ExamSubmission.objects.filter(exam=exam).select_related(
+        'student__user'
+    ).order_by('student__user__last_name', 'student__user__first_name', 'attempt_number')
+    students_without_submissions = exam.class_assigned.enrolled_students.filter(
+        status='active'
+    ).exclude(pk__in=submissions.values('student_id')).select_related('user').order_by(
+        'user__last_name', 'user__first_name'
+    )
     context = {
         'exam': exam,
         'submissions': submissions,
-        'all_enrolled_students': all_enrolled_students,
-        'submissions_map': submissions_map,
-        'pending_manual_grade_count': pending_manual_grade_count,
+        'students_without_submissions': students_without_submissions,
+        'completed_submission_count': submissions.filter(is_completed=True).count(),
+        'pending_manual_grade_count': submissions.filter(
+            requires_manual_review=True, is_graded=False
+        ).count(),
     }
     return render(request, 'exam/exam_submissions_list.html', context)
 

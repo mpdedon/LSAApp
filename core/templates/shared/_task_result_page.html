@@ -1,0 +1,19 @@
+<main class="task-result-page">
+    <div class="task-result-shell">
+        <header class="task-result-hero">
+            <div><p class="task-result-eyebrow">{{ result_type }} review</p><h1>{{ activity.title }}</h1><p class="task-result-student">{{ submission.student.user.get_full_name|default:submission.student.user.username }}</p></div>
+            <div class="task-result-score"><strong>{{ score|floatformat:1 }}</strong><span>out of {{ activity.get_total_marks }}</span></div>
+        </header>
+        <section class="task-result-review" aria-label="Question-by-question review">
+            <div class="task-result-review__heading"><h2>Question review</h2><p>{{ results_data|length }} question{{ results_data|length|pluralize }} reviewed</p></div>
+            {% for result in results_data %}
+            <article class="task-result-question">
+                <header class="task-result-question__header"><span class="task-result-question__number">Question {{ forloop.counter }}</span>{% if result.is_correct == True %}<span class="task-result-state task-result-state--correct"><i class="bi bi-check-circle me-1"></i>Correct</span>{% elif result.is_correct == False %}<span class="task-result-state task-result-state--incorrect"><i class="bi bi-x-circle me-1"></i>Incorrect</span>{% else %}<span class="task-result-state task-result-state--pending"><i class="bi bi-hourglass-split me-1"></i>Awaiting review</span>{% endif %}</header>
+                <div class="task-result-question__body"><p class="task-result-question__text">{{ result.question_text|safe }}</p><div class="task-result-answer {% if result.is_correct == True %}task-result-answer--correct{% endif %}"><span>Your answer</span>{{ result.student_answer_display }}</div>{% if result.is_correct == False and result.correct_answer_display %}<div class="task-result-answer task-result-answer--correct"><span>Correct answer</span>{{ result.correct_answer_display }}</div>{% endif %}</div>
+            </article>
+            {% empty %}<p class="mb-0 text-muted">There are no questions recorded for this submission.</p>
+            {% endfor %}
+        </section>
+        <div class="task-result-actions"><a class="btn btn-outline-secondary" href="{% if user.role == 'guardian' %}{% url 'guardian_dashboard' %}{% else %}{% url 'student_dashboard' %}{% endif %}"><i class="bi bi-arrow-left me-1"></i>Back to dashboard</a></div>
+    </div>
+</main>

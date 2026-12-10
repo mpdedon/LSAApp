@@ -5,7 +5,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.views.generic import DetailView, TemplateView, CreateView, UpdateView, ListView
 from django.urls import reverse, reverse_lazy
 from django.shortcuts import get_object_or_404, redirect
-from django.http import JsonResponse, HttpResponseForbidden
+from django.http import Http404, JsonResponse, HttpResponseForbidden
 from django.views.decorators.http import require_POST
 from django.views.decorators.csrf import csrf_exempt 
 from django.contrib.auth.decorators import login_required, user_passes_test
@@ -513,19 +513,35 @@ class CourseDetailView(LoginRequiredMixin, DetailView): # Add Enrollment Mixins
                 ))
             ))
         ).filter(slug=self.kwargs['slug']) 
+
+    def get_viewing_student(self, course):
+        user = self.request.user
+        if hasattr(user, 'student'):
+            return user.student, False
+
+        if hasattr(user, 'guardian'):
+            eligible_wards = user.guardian.students.filter(
+                lsalms_enrollments__course=course
+            ).distinct()
+            selected_student_id = self.request.GET.get('student_id')
+            if selected_student_id:
+                return get_object_or_404(eligible_wards, pk=selected_student_id), True
+            if eligible_wards.count() == 1:
+                return eligible_wards.first(), True
+
+        raise Http404("No enrolled student is available for this course.")
     
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        student = self.request.user.student
         course = self.get_object()
-
-        try:
-            enrollment = CourseEnrollment.objects.get(student=student, course=course)
-            progress_percent = enrollment.calculate_progress_percentage()
-        except CourseEnrollment.DoesNotExist:
-            enrollment = None
-            progress_percent = 0
+        student, is_guardian_view = self.get_viewing_student(course)
+        enrollment = get_object_or_404(CourseEnrollment, student=student, course=course)
+        if not enrollment.is_active():
+            raise Http404("This course access period has ended.")
+        progress_percent = enrollment.calculate_progress_percentage()
         
+        context['student'] = student
+        context['is_guardian_view'] = is_guardian_view
         context['enrollment'] = enrollment
         context['progress_percent'] = progress_percent
 
@@ -546,6 +562,8 @@ class LessonDetailView(LoginRequiredMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        if not hasattr(self.request.user, 'student'):
+            raise Http404("Lessons can only be opened from a student account.")
         student = self.request.user.student
         lesson = self.get_object()
         course = lesson.module.course
@@ -613,6 +631,8 @@ def get_subjects_for_class_api(request):
 @require_POST
 def mark_lesson_complete(request, pk):
     try:
+        if not hasattr(request.user, 'student'):
+            return HttpResponseForbidden("Only a student account can update lesson progress.")
         lesson = get_object_or_404(Lesson, pk=pk)
         student = request.user.student
         enrollment = get_object_or_404(CourseEnrollment, student=student, course=lesson.module.course)
@@ -798,7 +818,17 @@ def ai_content_generator_view(request):
         return JsonResponse({'error': 'An unexpected error occurred with the AI service. Please try again later.'}, status=500)
     
 
-class OnlineAcademyHubView(ListView):
+class PublicAcademyCourseMixin:
+    """Use the same public boundary for discovery and self-enrolment."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(
+            status=Course.Status.PUBLISHED,
+            course_type=Course.CourseType.EXTERNAL,
+        )
+
+
+class OnlineAcademyHubView(PublicAcademyCourseMixin, ListView):
     """
     Displays all available, published Online Academy courses for browsing.
     This is the main storefront.
@@ -810,12 +840,10 @@ class OnlineAcademyHubView(ListView):
 
     def get_queryset(self):
         # The queryset is simple: find all published, external courses.
-        return Course.objects.filter(
-            status=Course.Status.PUBLISHED
-        ).order_by('-created_at') 
+        return super().get_queryset().order_by('-created_at')
 
 
-class AcademyCourseDetailView(DetailView):
+class AcademyCourseDetailView(PublicAcademyCourseMixin, DetailView):
     """
     The "Sales Page" for a single online course. It shows the full curriculum
     and a clear call-to-action to subscribe.
@@ -837,7 +865,7 @@ class AcademyCourseDetailView(DetailView):
         return context
     
 
-class CourseSubscriptionConfirmView(LoginRequiredMixin, DetailView):
+class CourseSubscriptionConfirmView(LoginRequiredMixin, PublicAcademyCourseMixin, DetailView):
     """
     This view displays the subscription confirmation page, acting as a
     'checkout' placeholder before the final enrollment action.
@@ -847,6 +875,12 @@ class CourseSubscriptionConfirmView(LoginRequiredMixin, DetailView):
     context_object_name = 'course'
     slug_url_kwarg = 'slug'
     slug_field = 'slug'
+
+    def get(self, request, *args, **kwargs):
+        if not hasattr(request.user, 'student'):
+            messages.error(request, "A valid student profile is required to enroll in courses.")
+            return redirect('lsalms:academy_hub')
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -859,11 +893,13 @@ class CourseSubscriptionConfirmView(LoginRequiredMixin, DetailView):
 @require_POST # Security: This action can ONLY be triggered by a form submission.
 def subscribe_to_course_view(request, course_id):
     """
-    This view handles the final enrollment action after confirmation.
-    For paid courses: Payment gateway logic should be integrated.
-    For free courses: Auto-enroll any authenticated user.
+    Enrol eligible students in public free courses without renewing on retry.
+    Paid access must be granted separately after verified settlement.
     """
-    course = get_object_or_404(Course, pk=course_id, course_type=Course.CourseType.EXTERNAL)
+    course = get_object_or_404(
+        Course, pk=course_id, course_type=Course.CourseType.EXTERNAL,
+        status=Course.Status.PUBLISHED,
+    )
     
     # Ensure the logged-in user has a student profile
     if not hasattr(request.user, 'student'):
@@ -872,39 +908,26 @@ def subscribe_to_course_view(request, course_id):
 
     student = request.user.student
     
-    # Check if course is paid or free
-    is_paid_course = course.is_subscription_based
-    
-    if is_paid_course:
-        # --- PAYMENT GATEWAY INTEGRATION WOULD GO HERE ---
-        # 1. Initiate payment with Paystack/Stripe for course subscription.
-        # 2. On successful payment callback from the gateway, execute the enrollment logic below.
-        # ---
-        
-        # --- MVP SIMULATION: Assume payment was successful for paid courses ---
-        messages.warning(request, f"Payment processing for '{course.title}' would happen here. For now, you've been enrolled as a test.")
-    
-    # For both free and paid courses, create the enrollment
-    # (In production, paid course enrollment would only happen after payment confirmation)
-    
-    # Calculate subscription end date (e.g., 365 days of access)
-    subscription_duration = timedelta(days=365)
-    end_date = timezone.now().date() + subscription_duration
-    
-    # Create or update the enrollment record. update_or_create is safe from creating duplicates.
-    enrollment, created = CourseEnrollment.objects.update_or_create(
+    if course.is_subscription_based:
+        messages.warning(
+            request,
+            "Online payment is not available yet. No payment was taken and your "
+            "access has not changed. Contact admissions about paid course enrolment.",
+        )
+        return redirect('lsalms:course_subscription_confirm', slug=course.slug)
+
+    # Keep the existing one-year free-access policy. A repeated request must not
+    # modify an existing entitlement, including an expired one.
+    enrollment, created = CourseEnrollment.objects.get_or_create(
         student=student,
         course=course,
-        defaults={'subscription_end_date': end_date}
+        defaults={'subscription_end_date': timezone.now().date() + timedelta(days=365)}
     )
     
     if created:
-        if is_paid_course:
-            messages.success(request, f"Congratulations! You have successfully subscribed to '{course.title}'.")
-        else:
-            messages.success(request, f"Congratulations! You have successfully enrolled in '{course.title}' for free!")
+        messages.success(request, f"You have successfully enrolled in '{course.title}' for free!")
     else:
-        messages.info(request, f"Your access to '{course.title}' has been renewed or updated.")
+        messages.info(request, "An enrolment already exists. Its access period has not changed.")
         
     # Redirect to the course detail page in the LMS (authenticated course view)
     return redirect('lsalms:course_detail', slug=course.slug)

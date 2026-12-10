@@ -22,6 +22,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from playwright.sync_api import sync_playwright
 from .forms import GuardianRegistrationForm, MessageForm, ReplyForm
+from core.registration import save_registration_form
 from core.models import CustomUser, Guardian, Term, Teacher, Session, FinancialRecord, Student, Result, Subject, SubjectResult, Attendance
 from core.models import Assignment, Assessment, Exam, AssessmentSubmission, ExamSubmission, Message, CumulativeRecord, SessionalResult, StudentFeeRecord
 from core.assignment.forms import AssignmentSubmission, AssignmentSubmissionForm
@@ -39,16 +40,18 @@ except ImportError:
 # Guardian Views
 class AdminRequiredMixin(UserPassesTestMixin):
     def test_func(self):
-        return self.request.user.is_superuser
+        user = self.request.user
+        return user.is_authenticated and (user.role == 'admin' or user.is_superuser)
     
 
 def GuardianRegisterView(request):
     if request.method == 'POST':
         form = GuardianRegistrationForm(request.POST, request.FILES)
         if form.is_valid():
-            user = form.save()
-            login(request, user)
-            return redirect('guardian_dashboard')
+            guardian = save_registration_form(form)
+            if guardian:
+                login(request, guardian.user)
+                return redirect('guardian_dashboard')
     else:
         form = GuardianRegistrationForm()
     return render(request, 'guardian/register.html', {'form': form})
@@ -57,8 +60,8 @@ def GuardianProfileView(request):
     if request.method == 'POST':
         form = GuardianRegistrationForm(request.POST, request.FILES, instance=request.user)
         if form.is_valid():
-            form.save()
-            return redirect('guardian_dashboard')
+            if save_registration_form(form):
+                return redirect('guardian_dashboard')
     else:
         form = GuardianRegistrationForm(instance=request.user)
     return render(request, 'guardian/profile.html', {'form': form})
@@ -71,7 +74,7 @@ def guardian_dashboard(request):
     return render(request, 'guardian_dashboard.html')
 
 
-class GuardianListView(View, AdminRequiredMixin):
+class GuardianListView(AdminRequiredMixin, View):
     template_name = 'guardian/guardian_list.html'
 
     def get(self, request, *args, **kwargs):
@@ -113,7 +116,7 @@ class GuardianListView(View, AdminRequiredMixin):
             }
         })
 
-class GuardianBulkActionView(View, AdminRequiredMixin):
+class GuardianBulkActionView(AdminRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         action = request.POST.get('action')
         selected_guardians = request.POST.getlist('selected_guardians')
@@ -138,24 +141,22 @@ class GuardianBulkActionView(View, AdminRequiredMixin):
         
         return redirect('guardian_list')
     
-class GuardianCreateView(View):
+class GuardianCreateView(AdminRequiredMixin, View):
     template_name = 'guardian/guardian_form.html'
 
     def get(self, request, *args, **kwargs):
-        form = GuardianRegistrationForm()
+        form = GuardianRegistrationForm(is_admin_create=True)
         return render(request, self.template_name, {'form': form})
 
     def post(self, request, *args, **kwargs):
-        form = GuardianRegistrationForm(request.POST)
+        form = GuardianRegistrationForm(request.POST, is_admin_create=True)
         if form.is_valid():
-            form.save()
-            return redirect('guardian_list')
-        else:
-            print(form.errors)
+            if save_registration_form(form):
+                return redirect('guardian_list')
             
         return render(request, self.template_name, {'form': form})
 
-class GuardianUpdateView(View):
+class GuardianUpdateView(AdminRequiredMixin, View):
     template_name = 'guardian/guardian_form.html'
 
     def get(self, request, pk, *args, **kwargs):
@@ -168,12 +169,12 @@ class GuardianUpdateView(View):
         form = GuardianRegistrationForm(request.POST, request.FILES, instance=guardian.user, guardian_instance=guardian, is_update=True)
 
         if form.is_valid():
-            form.save()  # This will save both user and guardian
-            return redirect('guardian_detail', pk=guardian.pk)
+            if save_registration_form(form):
+                return redirect('guardian_detail', pk=guardian.pk)
             
         return render(request, self.template_name, {'form': form, 'is_update': True, 'guardian': guardian})
   
-class GuardianDetailView(View):
+class GuardianDetailView(AdminRequiredMixin, View):
     template_name = 'guardian/guardian_detail.html'
 
     def get(self, request, pk, *args, **kwargs):
@@ -187,7 +188,7 @@ class GuardianDetailView(View):
         students = guardian.students.select_related('user', 'current_class').all()
         return render(request, self.template_name, {'guardian': guardian, 'students': students})
     
-class GuardianDeleteView(View):
+class GuardianDeleteView(AdminRequiredMixin, View):
     template_name = 'guardian/guardian_confirm_delete.html'
 
     def get(self, request, pk, *args, **kwargs):

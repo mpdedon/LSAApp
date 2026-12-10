@@ -1,6 +1,6 @@
 # lsalms/tests.py
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.conf import settings
 from django.utils import timezone
@@ -11,6 +11,116 @@ from core.models import Student, Teacher, Guardian, Class, Subject, Term, Sessio
 from .models import Course, CourseEnrollment, Module, Lesson, ContentBlock, GradedActivity, LessonProgress
 
 # === Test Suite for the LSALMS Application ===
+
+@override_settings(AUTO_CREATE_PROFILES=True)
+class AcademySubscriptionSafetyTests(TestCase):
+    def setUp(self):
+        self.user = CustomUser.objects.create_user(username='academy-student', role='student')
+        self.student = self.user.student
+        self.client.force_login(self.user)
+        self.course = Course.objects.create(
+            title='Public academy course', course_type='EXTERNAL',
+            status='PUBLISHED', is_subscription_based=True,
+        )
+
+    def subscribe(self):
+        return self.client.post(reverse('lsalms:subscribe_to_course', args=[self.course.pk]))
+
+    def test_paid_post_does_not_grant_access(self):
+        response = self.subscribe()
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(CourseEnrollment.objects.filter(course=self.course).exists())
+
+    def test_paid_retries_preserve_expired_and_active_entitlements(self):
+        for offset in (-5, 5):
+            with self.subTest(offset=offset):
+                expiry = timezone.now().date() + timedelta(days=offset)
+                enrollment, _ = CourseEnrollment.objects.update_or_create(
+                    student=self.student, course=self.course,
+                    defaults={'subscription_end_date': expiry},
+                )
+                self.subscribe()
+                self.subscribe()
+                enrollment.refresh_from_db()
+                self.assertEqual(enrollment.subscription_end_date, expiry)
+
+    def test_free_enrolment_is_active_and_retries_do_not_extend_access(self):
+        self.course.is_subscription_based = False
+        self.course.save()
+        self.subscribe()
+        enrollment = CourseEnrollment.objects.get(student=self.student, course=self.course)
+        self.assertTrue(enrollment.is_active())
+        expiry = timezone.now().date() + timedelta(days=10)
+        enrollment.subscription_end_date = expiry
+        enrollment.save()
+        self.subscribe()
+        enrollment.refresh_from_db()
+        self.assertEqual(enrollment.subscription_end_date, expiry)
+        self.assertEqual(CourseEnrollment.objects.filter(course=self.course).count(), 1)
+
+    def test_nonpublic_courses_are_rejected_without_enrolment(self):
+        for course_type, status in [('EXTERNAL', 'DRAFT'), ('EXTERNAL', 'ARCHIVED'), ('INTERNAL', 'PUBLISHED')]:
+            with self.subTest(course_type=course_type, status=status):
+                Course.objects.filter(pk=self.course.pk).update(course_type=course_type, status=status)
+                response = self.subscribe()
+                self.assertEqual(response.status_code, 404)
+                self.assertFalse(CourseEnrollment.objects.filter(course=self.course).exists())
+
+    def test_public_sales_and_confirmation_pages_reject_nonpublic_courses(self):
+        for course_type, status in [('EXTERNAL', 'DRAFT'), ('EXTERNAL', 'ARCHIVED'), ('INTERNAL', 'PUBLISHED')]:
+            Course.objects.filter(pk=self.course.pk).update(course_type=course_type, status=status)
+            for name in ('academy_course_detail', 'course_subscription_confirm'):
+                with self.subTest(course_type=course_type, status=status, name=name):
+                    response = self.client.get(reverse('lsalms:' + name, args=[self.course.slug]))
+                    self.assertEqual(response.status_code, 404)
+
+    def test_guardian_confirmation_does_not_crash_or_create_enrolment(self):
+        guardian = CustomUser.objects.create_user(username='academy-guardian', role='guardian')
+        self.client.force_login(guardian)
+        response = self.client.get(reverse('lsalms:course_subscription_confirm', args=[self.course.slug]))
+        self.assertEqual(response.status_code, 302)
+        self.subscribe()
+        self.assertFalse(CourseEnrollment.objects.filter(course=self.course).exists())
+
+    def test_get_cannot_enrol(self):
+        response = self.client.get(reverse('lsalms:subscribe_to_course', args=[self.course.pk]))
+        self.assertEqual(response.status_code, 405)
+        self.assertFalse(CourseEnrollment.objects.filter(course=self.course).exists())
+
+    def test_anonymous_post_requires_login(self):
+        self.client.logout()
+        response = self.subscribe()
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('next=', response.url)
+        self.assertFalse(CourseEnrollment.objects.filter(course=self.course).exists())
+
+    def test_free_post_requires_csrf_token(self):
+        from django.test import Client
+        self.course.is_subscription_based = False
+        self.course.save()
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.user)
+        response = client.post(reverse('lsalms:subscribe_to_course', args=[self.course.pk]))
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(CourseEnrollment.objects.filter(course=self.course).exists())
+
+    def test_paid_confirmation_does_not_advertise_free_checkout(self):
+        response = self.client.get(reverse('lsalms:course_subscription_confirm', args=[self.course.slug]))
+        self.assertContains(response, 'Online payment is not available yet.')
+        self.assertContains(response, reverse('contact_us'))
+        self.assertNotContains(response, 'Confirm &amp; Enroll for Free')
+        # Base navigation includes a logout form CSRF token, so check that the
+        # free enrolment form action is absent instead of asserting no CSRF exists.
+        free_subscribe_url = reverse('lsalms:subscribe_to_course', args=[self.course.pk])
+        self.assertNotContains(response, f'action="{free_subscribe_url}"')
+
+    def test_catalogue_excludes_internal_and_draft_courses(self):
+        hidden = Course.objects.create(title='Hidden course', course_type='EXTERNAL', status='DRAFT')
+        internal = Course.objects.create(title='School course', course_type='INTERNAL', status='PUBLISHED')
+        response = self.client.get(reverse('lsalms:academy_hub'))
+        self.assertEqual(list(response.context['courses']), [self.course])
+        self.assertNotIn(hidden, response.context['courses'])
+        self.assertNotIn(internal, response.context['courses'])
 
 class LMSCoreWorkflowTests(TestCase):
     """
@@ -211,3 +321,28 @@ class LMSCoreWorkflowTests(TestCase):
         self.assertEqual(response_after_completion.context['next_lesson'], lesson2)
 
         print("PASSED: test_progress_calculation_and_completion")
+
+    def test_guardian_can_review_an_enrolled_ward_course(self):
+        course = Course.objects.create(
+            teacher=self.teacher_user,
+            status='PUBLISHED',
+            course_type='INTERNAL',
+            linked_class=self.school_class,
+            term=self.term,
+            subject=self.subject,
+        )
+        guardian_user = CustomUser.objects.create_user(
+            username='course-guardian', password='password', role='guardian'
+        )
+        self.student.student_guardian = guardian_user.guardian
+        self.student.save(update_fields=['student_guardian'])
+
+        self.client.login(username='course-guardian', password='password')
+        response = self.client.get(
+            reverse('lsalms:course_detail', kwargs={'slug': course.slug}),
+            {'student_id': self.student.pk},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['student'], self.student)
+        self.assertTrue(response.context['is_guardian_view'])

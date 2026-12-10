@@ -19,7 +19,11 @@ def user_account_list(request):
     query = request.GET.get('q', '')
     role_filter = request.GET.get('role', '')
     status_filter = request.GET.get('status', '')
-    per_page = int(request.GET.get('per_page', 20))
+    try:
+        per_page = int(request.GET.get('per_page', 20))
+    except (TypeError, ValueError):
+        per_page = 20
+    per_page = max(10, min(per_page, 100))
     
     users = CustomUser.objects.all().order_by('-date_joined')
     
@@ -130,7 +134,7 @@ def change_user_role(request, user_id):
             messages.error(request, "You cannot change your own role.")
             return redirect('user_account_list')
         
-        if new_role in ['student', 'teacher', 'guardian', 'admin']:
+        if new_role in ['student', 'teacher', 'guardian', 'admin', 'accountant']:
             old_role = user.role
             user.role = new_role
             user.save()
@@ -140,6 +144,38 @@ def change_user_role(request, user_id):
             messages.error(request, "Invalid role selected.")
     
     return redirect('user_account_list')
+
+
+@login_required
+@user_passes_test(is_admin)
+def change_profile_status(request, user_id):
+    """Change a user's Student/Teacher/Guardian profile status (active/dormant/left)"""
+    if request.method == 'POST':
+        user = get_object_or_404(CustomUser, id=user_id)
+        new_status = request.POST.get('status')
+
+        profile = None
+        if user.role == 'student' and hasattr(user, 'student'):
+            profile = user.student
+        elif user.role == 'teacher' and hasattr(user, 'teacher'):
+            profile = user.teacher
+        elif user.role == 'guardian' and hasattr(user, 'guardian'):
+            profile = user.guardian
+
+        if not profile:
+            messages.error(request, "This user has no associated student/teacher/guardian profile.")
+            return redirect('user_account_detail', user_id=user_id)
+
+        valid_statuses = [choice[0] for choice in profile.STATUS_CHOICES]
+        if new_status in valid_statuses:
+            old_status = profile.status
+            profile.status = new_status
+            profile.save(update_fields=['status'])
+            messages.success(request, f"Status for '{user.username}' changed from {old_status} to {new_status}.")
+        else:
+            messages.error(request, "Invalid status selected.")
+
+    return redirect('user_account_detail', user_id=user_id)
 
 
 @login_required

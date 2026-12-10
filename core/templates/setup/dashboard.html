@@ -1319,17 +1319,17 @@
                     <!-- Nav Tabs -->
                     <ul class="nav nav-tabs" id="recentActivityTabs" role="tablist">
                         <li class="nav-item" role="presentation">
-                            <button class="nav-link active" id="students-tab" data-bs-toggle="tab" data-bs-target="#students" type="button" role="tab" aria-controls="students" aria-selected="true">
+                            <button class="nav-link active" id="recent-students-tab" data-bs-toggle="tab" data-bs-target="#recent-students" type="button" role="tab" aria-controls="recent-students" aria-selected="true">
                                 <i class="fas fa-user-graduate me-2"></i>Recent Students
                             </button>
                         </li>
                         <li class="nav-item" role="presentation">
-                            <button class="nav-link" id="teachers-tab" data-bs-toggle="tab" data-bs-target="#teachers" type="button" role="tab" aria-controls="teachers" aria-selected="false">
+                            <button class="nav-link" id="recent-teachers-tab" data-bs-toggle="tab" data-bs-target="#recent-teachers" type="button" role="tab" aria-controls="recent-teachers" aria-selected="false">
                                 <i class="fas fa-chalkboard-teacher me-2"></i>Recent Teachers
                             </button>
                         </li>
                         <li class="nav-item" role="presentation">
-                            <button class="nav-link" id="guardians-tab" data-bs-toggle="tab" data-bs-target="#guardians" type="button" role="tab" aria-controls="guardians" aria-selected="false">
+                            <button class="nav-link" id="recent-guardians-tab" data-bs-toggle="tab" data-bs-target="#recent-guardians" type="button" role="tab" aria-controls="recent-guardians" aria-selected="false">
                                 <i class="fas fa-user-shield me-2"></i>Recent Guardians
                             </button>
                         </li>
@@ -1338,7 +1338,7 @@
                     <!-- Tab Content -->
                     <div class="tab-content mt-3" id="recentActivityTabContent">
                         <!-- Students Tab -->
-                        <div class="tab-pane fade show active" id="students" role="tabpanel" aria-labelledby="students-tab">
+                        <div class="tab-pane fade show active" id="recent-students" role="tabpanel" aria-labelledby="recent-students-tab">
                             <div class="table-responsive">
                                 <table class="table table-hover mb-0 small">
                                     <thead class="table-light">
@@ -1389,7 +1389,7 @@
                         </div>
 
                         <!-- Teachers Tab -->
-                        <div class="tab-pane fade" id="teachers" role="tabpanel" aria-labelledby="teachers-tab">
+                        <div class="tab-pane fade" id="recent-teachers" role="tabpanel" aria-labelledby="recent-teachers-tab">
                             <div class="table-responsive">
                                 <table class="table table-hover mb-0 small">
                                     <thead class="table-light">
@@ -1434,7 +1434,7 @@
                         </div>
 
                         <!-- Guardians Tab -->
-                        <div class="tab-pane fade" id="guardians" role="tabpanel" aria-labelledby="guardians-tab">
+                        <div class="tab-pane fade" id="recent-guardians" role="tabpanel" aria-labelledby="recent-guardians-tab">
                             <div class="table-responsive">
                                 <table class="table table-hover mb-0 small">
                                     <thead class="table-light">
@@ -1518,23 +1518,32 @@ document.addEventListener('DOMContentLoaded', function() {
         ]
     };
     
+    {{ student_counts_by_class_labels|json_script:"class-chart-labels" }}
+    {{ student_counts_by_class_data|json_script:"class-chart-data" }}
+    {{ gender_labels|json_script:"gender-chart-labels" }}
+    {{ gender_data|json_script:"gender-chart-data" }}
+    {{ age_labels|json_script:"age-chart-labels" }}
+    {{ age_data|json_script:"age-chart-data" }}
+    {{ performance_labels|json_script:"performance-chart-labels" }}
+    {{ performance_data|json_script:"performance-chart-data" }}
+
     // Chart data
     const chartData = {
         class: {
-            labels: {{ student_counts_by_class_labels|safe }},
-            data: {{ student_counts_by_class_data|safe }}
+            labels: JSON.parse(document.getElementById('class-chart-labels').textContent),
+            data: JSON.parse(document.getElementById('class-chart-data').textContent)
         },
         gender: {
-            labels: {{ gender_labels|safe }},
-            data: {{ gender_data|safe }}
+            labels: JSON.parse(document.getElementById('gender-chart-labels').textContent),
+            data: JSON.parse(document.getElementById('gender-chart-data').textContent)
         },
         age: {
-            labels: {{ age_labels|safe }},
-            data: {{ age_data|safe }}
+            labels: JSON.parse(document.getElementById('age-chart-labels').textContent),
+            data: JSON.parse(document.getElementById('age-chart-data').textContent)
         },
         performance: {
-            labels: {{ performance_labels|safe }},
-            data: {{ performance_data|safe }}
+            labels: JSON.parse(document.getElementById('performance-chart-labels').textContent),
+            data: JSON.parse(document.getElementById('performance-chart-data').textContent)
         }
     };
     
@@ -1613,6 +1622,16 @@ document.addEventListener('DOMContentLoaded', function() {
     createChart('genderChart', currentChartType, chartData.gender.labels, chartData.gender.data);
     createChart('ageChart', currentChartType, chartData.age.labels, chartData.age.data);
     createChart('performanceChart', currentChartType, chartData.performance.labels, chartData.performance.data);
+
+    document.querySelectorAll('[data-bs-toggle="tab"]').forEach(tab => {
+        tab.addEventListener('shown.bs.tab', event => {
+            const pane = document.querySelector(event.target.dataset.bsTarget);
+            const canvas = pane ? pane.querySelector('canvas') : null;
+            if (canvas && charts[canvas.id]) {
+                charts[canvas.id].resize();
+            }
+        });
+    });
     
     // Chart type toggle
     document.querySelectorAll('input[name="chartType"]').forEach(radio => {

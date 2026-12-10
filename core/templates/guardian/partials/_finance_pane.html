@@ -1,125 +1,38 @@
-{% load static humanize message_filters %}
+{% load humanize message_filters %}
 
-<div class="card shadow-sm mb-4">
-    <div class="card-body">
-        <!-- Section 1: Financial Summary -->
-        <div class="mb-4">
-            <h6 class="card-subtitle mb-2 text-muted"><i class="bi bi-wallet2 me-2"></i>Financial Summary Section</h6>
-            {% with data=financial_data|get_item:student.user.id %}
-            <div class="card">
-                <div class="card-header"><h5 class="mb-0">Financial Summary for {{active_term.name}} {{active_session.name}}</h5></div>
-                <div class="card-body">
-                    {% if data %}
-                    <div class="row text-center g-3">
-                        <div class="col-md-6"><div class="card bg-light p-2"><div class="stat-card-title">Net Fee</div><div class="stat-card-value">₦{{ data.total_fee|floatformat:2|intcomma }}</div></div></div>
-                        <div class="col-md-6"><div class="card bg-light p-2"><div class="stat-card-title">Discount</div><div class="stat-card-value text-success">₦{{ data.total_discount|floatformat:2|intcomma }}</div></div></div>
-                        <div class="col-md-6"><div class="card bg-light p-2"><div class="stat-card-title">Total Paid</div><div class="stat-card-value text-info">₦{{ data.total_paid|floatformat:2|intcomma }}</div></div></div>
-                        <div class="col-md-6"><div class="card bg-light p-2"><div class="stat-card-title">Balance Due</div><div class="stat-card-value text-danger">₦{{ data.outstanding_balance|floatformat:2|intcomma }}</div></div></div>
-                    </div>
-                    <div class="mt-3">
-                        <h6 class="text-muted">Payment Progress</h6>
-                        <div class="progress" style="height: 25px;">
-                            <div class="progress-bar" role="progressbar" style="width: {{ data.payment_percentage|default:0 }}%;" aria-valuenow="{{ data.payment_percentage|default:0 }}">{{ data.payment_percentage|floatformat:0 }}%</div>
-                        </div>
-                    </div>
-                    {% if data.has_waiver %}<div class="alert alert-success mt-3 text-center"><strong>Full Fee Waiver Applied</strong></div>{% endif %}
-                    {% with receipts=receipt_data|get_iterable_item:student.user.id %}
-                    <div class="mt-4">
-                        <h6 class="text-muted mb-2">Receipts</h6>
-                        {% if receipts %}
-                        <div class="list-group">
-                            {% for receipt in receipts %}
-                            <div class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                <div>
-                                    <div class="fw-semibold">{{ receipt.receipt_number }}</div>
-                                    <small class="text-muted">{{ receipt.payment_date|date:"d M Y" }} • ₦{{ receipt.total_amount|floatformat:2|intcomma }}</small>
-                                </div>
-                                <div class="d-flex gap-2">
-                                    <a href="{% url 'payment_receipt_detail' receipt.pk %}" class="btn btn-sm btn-outline-primary">View</a>
-                                    <a href="{% url 'payment_receipt_download' receipt.pk %}" class="btn btn-sm btn-outline-secondary">Download</a>
-                                </div>
-                            </div>
-                            {% endfor %}
-                        </div>
-                        {% else %}
-                        <p class="text-muted small mb-0">No saved receipts yet for this term.</p>
-                        {% endif %}
-                    </div>
-                    {% endwith %}
-                    {% else %}
-                    <p class="text-muted text-center">No financial record available for the current term.</p>
-                    {% endif %}
-                </div>
-            </div>
+{% with data=financial_data|get_item:student.pk %}
+<div class="guardian-finance">
+    {% if data %}
+    <div class="guardian-finance__grid">
+        <div class="guardian-finance__metric"><div class="guardian-finance__metric-label">Term fee</div><div class="guardian-finance__metric-value">₦{{ data.total_fee|floatformat:0|intcomma }}</div></div>
+        <div class="guardian-finance__metric"><div class="guardian-finance__metric-label">Discount</div><div class="guardian-finance__metric-value">₦{{ data.total_discount|floatformat:0|intcomma }}</div></div>
+        <div class="guardian-finance__metric"><div class="guardian-finance__metric-label">Paid</div><div class="guardian-finance__metric-value guardian-finance__metric-value--paid">₦{{ data.total_paid|floatformat:0|intcomma }}</div></div>
+        <div class="guardian-finance__metric"><div class="guardian-finance__metric-label">Balance due</div><div class="guardian-finance__metric-value guardian-finance__metric-value--due">₦{{ data.outstanding_balance|floatformat:0|intcomma }}</div></div>
+    </div>
+    <div class="mt-3"><div class="d-flex justify-content-between small fw-semibold mb-2"><span>Payment progress</span><span>{{ data.payment_percentage|floatformat:0 }}%</span></div><div class="progress" style="height: 10px;"><div class="progress-bar" role="progressbar" style="width: {{ data.payment_percentage|default:0 }}%;" aria-valuenow="{{ data.payment_percentage|default:0 }}" aria-label="Payment progress"></div></div></div>
+    {% if data.has_waiver %}<div class="alert alert-success small mt-3 mb-0">A full fee waiver is applied to this record.</div>{% endif %}
+    {% else %}<p class="text-muted mb-0">No financial record is available for the current term.</p>{% endif %}
+
+    <div class="guardian-finance__details">
+        <section class="guardian-finance__panel">
+            <h4><i class="bi bi-receipt-cutoff me-2 text-success"></i>Receipts</h4>
+            {% with receipts=receipt_data|get_iterable_item:student.pk %}
+                {% for receipt in receipts %}
+                <div class="guardian-finance__receipt"><div><div class="fw-semibold">{{ receipt.receipt_number }}</div><small class="text-muted">{{ receipt.payment_date|date:"d M Y" }} | ₦{{ receipt.total_amount|floatformat:0|intcomma }}</small></div><div class="d-flex gap-2"><a href="{% url 'payment_receipt_detail' receipt.pk %}" class="btn btn-sm btn-outline-primary" title="View receipt"><i class="bi bi-eye"></i></a><a href="{% url 'payment_receipt_download' receipt.pk %}" class="btn btn-sm btn-outline-secondary" title="Download receipt"><i class="bi bi-download"></i></a></div></div>
+                {% empty %}<p class="text-muted small mb-0">No saved receipts are available for this term.</p>{% endfor %}
             {% endwith %}
-        </div>
-
-        <hr>
-
-        <!-- Section 2: Academic Reports -->
-        <div class="mt-4">
-            <h6 class="card-subtitle mb-3 text-muted"><i class="bi bi-file-earmark-ruled me-2"></i>Academic Reports</h6>
-            
-            <div class="mb-3">
-                <strong>Current Period:</strong>
-                {% with term_result=result_data|get_item:student.pk sessional_result=sessional_results_data|get_item:student.pk fin_data=financial_data|get_item:student.pk %}
-                    {% if term_result and term_result.is_published %}
-                        <a href="{% url 'view_termly_result' student_id=student.pk term_id=term_result.term.id %}" class="btn btn-primary btn-sm d-block mb-2">
-                            View {{ term_result.term.name }} Result
-                        </a>
-                    {% elif fin_data and not fin_data.can_access_results %}
-                        <div class="alert alert-warning small p-2">Termly result access is restricted due to outstanding fees.</div>
-                    {% else %}
-                        <p class="text-muted small">Result for the current term is not yet published.</p>
-                    {% endif %}
-
-                    {% if sessional_result and sessional_result.is_published %}
-                        <a href="{% url 'view_sessional_result' student_id=student.pk session_id=sessional_result.session.id %}" class="btn btn-success btn-sm d-block mb-2">
-                            View {{ term_result.term.session.name }} Sessional Report
-                        </a>
-                    {% else %}
-                        <p class="text-muted small">Report for the current session is not yet published.</p>
-                    {% endif %}
-                {% endwith %}
-            </div>
-
-            <div>
-                <strong>Archived Reports:</strong>
-                {% with past_sessional_results=archived_sessional_results_data|get_iterable_item:student.pk past_term_results=archived_results_data|get_iterable_item:student.pk %}
-                    {% if not past_sessional_results and not past_term_results %}
-                        <p class="text-muted small">No archived reports found.</p>
-                    {% else %}
-                        <div class="list-group mt-2">
-                            {% for archive in past_sessional_results %}
-                                <a href="{% url 'view_sessional_result' student_id=student.pk session_id=archive.session.id %}" class="list-group-item list-group-item-action list-group-item-light py-2">
-                                    {{ archive.session.name }} Report
-                                </a>
-                            {% endfor %}
-                            {% for archive in past_term_results %}
-                                <a href="{% url 'view_termly_result' student_id=student.pk term_id=archive.term.id %}" class="list-group-item list-group-item-action list-group-item-light py-2">
-                                    {{ archive.term.name }} ({{ archive.term.session.name }})
-                                </a>
-                            {% endfor %}
-                        </div>
-                    {% endif %}
-                {% endwith %}
-            </div>
-        </div>
+        </section>
+        <section class="guardian-finance__panel">
+            <h4><i class="bi bi-file-earmark-text me-2 text-primary"></i>Academic reports</h4>
+            {% with term_result=result_data|get_item:student.pk sessional_result=sessional_results_data|get_item:student.pk fin_data=financial_data|get_item:student.pk %}
+                {% if term_result and term_result.is_published %}<a href="{% url 'view_termly_result' student_id=student.pk term_id=term_result.term.id %}" class="guardian-report-link"><span>{{ term_result.term.name }} result</span><i class="bi bi-arrow-up-right"></i></a>{% elif fin_data and not fin_data.can_access_results %}<div class="alert alert-warning small p-2">Termly result access is restricted due to outstanding fees.</div>{% else %}<p class="text-muted small">The current term result is not yet published.</p>{% endif %}
+                {% if sessional_result and sessional_result.is_published %}<a href="{% url 'view_sessional_result' student_id=student.pk session_id=sessional_result.session.id %}" class="guardian-report-link"><span>{{ sessional_result.session.name }} report</span><i class="bi bi-arrow-up-right"></i></a>{% else %}<p class="text-muted small">The current session report is not yet published.</p>{% endif %}
+            {% endwith %}
+            {% with past_sessional_results=archived_sessional_results_data|get_iterable_item:student.pk past_term_results=archived_results_data|get_iterable_item:student.pk %}
+                {% for archive in past_sessional_results %}<a href="{% url 'view_sessional_result' student_id=student.pk session_id=archive.session.id %}" class="guardian-report-link"><span>{{ archive.session.name }} report</span><i class="bi bi-arrow-up-right"></i></a>{% endfor %}
+                {% for archive in past_term_results %}<a href="{% url 'view_termly_result' student_id=student.pk term_id=archive.term.id %}" class="guardian-report-link"><span>{{ archive.term.name }} | {{ archive.term.session.name }}</span><i class="bi bi-arrow-up-right"></i></a>{% endfor %}
+            {% endwith %}
+        </section>
     </div>
 </div>
-
-<style>
-/* Custom style for the avatar placeholder */
-.avatar-placeholder {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    background-color: #6c757d; /* Bootstrap secondary */
-    color: white;
-    font-weight: 500;
-    font-size: 0.9rem;
-}
-</style>
+{% endwith %}

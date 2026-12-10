@@ -135,16 +135,7 @@
         </div>
 
         <!-- General Errors -->
-        {% if form.errors %}
-            <div class="card-footer text-danger">
-                <h5>There were some errors with your submission:</h5>
-                <ul>
-                    {% for field, errors in form.errors.items %}
-                        <li><strong>{{ field }}</strong>: {{ errors|join:", " }}</li>
-                    {% endfor %}
-                </ul>
-            </div>
-        {% endif %}
+        {% include 'auth/_form_error_summary.html' %}
 
         <!-- Back Link -->
         {% if is_update %}

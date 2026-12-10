@@ -26,15 +26,15 @@ from core.auth.views import CustomLoginView, CustomLogoutView
 from core.auth.views import PasswordResetView, PasswordResetDoneView, PasswordResetConfirmView, PasswordResetCompleteView
 from core.auth.views import teacher_dashboard, student_dashboard, guardian_dashboard
 from core.profile.views import profile_view, change_password_view, system_settings_view, grading_system_view
-from core.views import custom_404, custom_500, custom_403, custom_400
+from core.views import custom_404, custom_500, custom_403, custom_400, robots_txt
 from core.views import home, send_test_email
 from core.views import AdminDashboardView, PromoteStudentView, programs, about, contact
 from core.views import CreateNotificationView, NotificationListView
 from core.views import SessionListView, SessionDetailView, SessionCreateView, SessionUpdateView, SessionDeleteView
 from core.views import TermListView, TermDetailView, TermCreateView, TermUpdateView, TermDeleteView, activate_term_view
 from core.views import promote_student, repeat_student, demote_student, mark_dormant_student, mark_left_student, mark_active, unenroll_student
-from core.views import create_assessment as admin_create_assessment, update_assessment as admin_update_assessment_view, admin_assessment_list, approve_assessment, pending_assessments, view_assessment as admin_view_assessment_view, admin_delete_assessment, assessment_submissions_list, class_subjects
-from core.views import create_exam as admin_create_exam, update_exam as admin_update_exam_view, admin_exam_list, approve_exam, pending_exams, view_exam as admin_view_exam_view, admin_delete_exam, exam_submissions_list
+from core.views import create_assessment as admin_create_assessment, update_assessment as admin_update_assessment_view, admin_assessment_list, approve_assessment, pending_assessments, view_assessment as admin_view_assessment_view, admin_delete_assessment, class_subjects
+from core.views import create_exam as admin_create_exam, update_exam as admin_update_exam_view, admin_exam_list, approve_exam, pending_exams, view_exam as admin_view_exam_view, admin_delete_exam
 from core.views import broadsheets, termly_broadsheet, approve_termly_broadsheet, archive_termly_broadsheet, admin_leaderboard_view
 from core.views import sessional_broadsheets, admin_sessional_broadsheet, approve_sessional_broadsheet, archive_sessional_broadsheet
 from core.views import FeeAssignmentCreateView, FeeAssignmentListView, FeeAssignmentUpdateView, FeeAssignmentDetailView, FeeAssignmentDeleteView, StudentFeeRecordListView, FeeAssignmentRolloverView
@@ -53,8 +53,8 @@ from core.student.views import view_assignment_result as student_view_assignment
 from core.teacher.views import TeacherListView, TeacherCreateView, TeacherUpdateView, TeacherDetailView, TeacherDeleteView, TeacherBulkActionView, export_teachers, teacher_reports
 from core.teacher.views import input_scores, broadsheet, sessional_broadsheet, mark_attendance, attendance_log, update_result, view_na_result, grade_essay_questions
 from core.teacher.views import create_assignment, add_question, grade_assignment, assignment_submissions_list, update_assignment, delete_assignment, assignment_detail, assignment_list
-from core.teacher.views import create_assessment as teacher_create_assessment, teacher_assessment_list, view_assessment as teacher_view_assessment, update_assessment as teacher_update_assessment, delete_assessment, grade_essay_assessment
-from core.teacher.views import create_exam as teacher_create_exam, teacher_exam_list, view_exam as teacher_view_exam, update_exam as teacher_update_exam, delete_exam, grade_essay_exam
+from core.teacher.views import create_assessment as teacher_create_assessment, teacher_assessment_list, view_assessment as teacher_view_assessment, update_assessment as teacher_update_assessment, delete_assessment, grade_essay_assessment, assessment_submissions_list
+from core.teacher.views import create_exam as teacher_create_exam, teacher_exam_list, view_exam as teacher_view_exam, update_exam as teacher_update_exam, delete_exam, grade_essay_exam, exam_submissions_list
 from core.guardian.views import GuardianListView, GuardianCreateView, GuardianUpdateView, GuardianDetailView, GuardianDeleteView, GuardianBulkActionView
 from core.guardian.views import financial_record_detail, view_termly_result, view_sessional_result, export_guardians, guardian_reports
 from core.guardian.views import submit_assignment, submit_assessment, submit_exam
@@ -63,7 +63,7 @@ from core.results.views import ResultCreateView, ResultListView, ResultUpdateVie
 from core.subject_assignment.views import SubjectAssignmentListView, SubjectAssignmentCreateView, SubjectAssignmentUpdateView, SubjectAssignmentDetailView, SubjectAssignmentDeleteView
 from core.blog.views import PostDetailView, PostListView, BlogSearchView
 from core.blog.sitemaps import PostSitemap, CategorySitemap
-from core.views_user_accounts import user_account_list, toggle_user_status, reset_user_password, change_user_role, bulk_user_action, user_account_detail
+from core.views_user_accounts import user_account_list, toggle_user_status, reset_user_password, change_user_role, bulk_user_action, user_account_detail, change_profile_status
 
 
 sitemaps = {
@@ -105,6 +105,7 @@ urlpatterns = [
     path('tag/<slug:tag_slug>/', PostListView.as_view(), name='tag_post_list'),          
     path('author/<str:username>/', PostListView.as_view(), name='author_post_list'),    
     path('search/', BlogSearchView.as_view(), name='blog_search'), 
+    path('robots.txt', robots_txt, name='robots_txt'),
     path('sitemap.xml', sitemap, {'sitemaps': sitemaps}, name='django.contrib.sitemaps.views.sitemap'),
     path("ckeditor5/", include('django_ckeditor_5.urls')),
     
@@ -132,6 +133,7 @@ urlpatterns = [
     path('accounts/users/<int:user_id>/toggle-status/', toggle_user_status, name='toggle_user_status'),
     path('accounts/users/<int:user_id>/reset-password/', reset_user_password, name='reset_user_password'),
     path('accounts/users/<int:user_id>/change-role/', change_user_role, name='change_user_role'),
+    path('accounts/users/<int:user_id>/change-status/', change_profile_status, name='change_profile_status'),
     path('accounts/users/bulk-action/', bulk_user_action, name='bulk_user_action'),
 
     path('create/', CreateNotificationView.as_view(), name='create_notification'),

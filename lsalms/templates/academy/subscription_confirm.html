@@ -13,7 +13,7 @@
 
             <div class="text-center mb-4">
                 <h1 class="h2 fw-bold">Confirm Your Enrollment</h1>
-                <p class="text-muted">You're just one step away from starting your learning journey.</p>
+                <p class="text-muted">{% if course.is_subscription_based %}Paid enrolment is currently handled by admissions.{% else %}Confirm your free course enrolment below.{% endif %}</p>
             </div>
 
             <div class="card shadow-sm">
@@ -31,13 +31,13 @@
                         </li>
                         <li class="list-group-item d-flex justify-content-between align-items-center px-0">
                             Access Duration
-                            <span>1-Year Access</span>
+                            <span>{% if course.is_subscription_based %}Confirm with admissions{% else %}1-Year Access{% endif %}</span>
                         </li>
                         <li class="list-group-item d-flex justify-content-between align-items-center px-0 bg-light mt-3">
                             <strong class="fs-5">Total Price</strong>
                             <strong class="fs-5 text-primary">
-                                {% if course.is_subscription_based and course.subscription_fee > 0 %}
-                                    ₦{{ course.subscription_fee|intcomma }}
+                                {% if course.is_subscription_based %}
+                                    Confirm with admissions
                                 {% else %}
                                     Free
                                 {% endif %}
@@ -47,20 +47,19 @@
                     
                     <hr>
 
-                    <!-- This form POSTs to the final action view -->
+                    {% if course.is_subscription_based %}
+                    <p role="status">Online payment is not available yet. No payment has been taken on this page. Contact admissions to confirm the price and access period.</p>
+                    <a class="btn btn-primary" href="{% url 'contact_us' %}">Contact admissions</a>
+                    {% else %}
                     <form method="post" action="{% url 'lsalms:subscribe_to_course' course_id=course.id %}">
                         {% csrf_token %}
-                        <p class="small text-muted text-center">By clicking below, you agree to our Terms of Service. This is a placeholder for a real payment gateway.</p>
                         <div class="d-grid">
                             <button type="submit" class="btn btn-primary btn-lg">
-                                {% if course.is_subscription_based and course.subscription_fee > 0 %}
-                                    Confirm & Proceed
-                                {% else %}
-                                    Confirm & Enroll for Free
-                                {% endif %}
+                                Confirm & Enroll for Free
                             </button>
                         </div>
                     </form>
+                    {% endif %}
                     
                 </div>
                 <div class="card-footer text-center bg-white border-0">

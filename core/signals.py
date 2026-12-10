@@ -368,7 +368,7 @@ def _create_notifications_for_item_availability(item_instance, item_type_prefix,
         return
 
     target_class = item_instance.class_assigned
-    students_in_class = Student.objects.filter(current_class=target_class)
+    students_in_class = Student.objects.filter(current_class=target_class, status='active')
     if not students_in_class.exists():
         return
         

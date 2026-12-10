@@ -1,231 +1,266 @@
 {% extends 'base.html' %}
-{% load static humanize message_filters %}
-{% load crispy_forms_tags %}
+{% load humanize message_filters %}
 
 {% block title %}Guardian Dashboard{% endblock %}
 
 {% block extra_head %}
 <style>
-    /* Modern Dashboard Styles */
-    body {
-        background-color: #f8f9fa; /* Softer background for the page */
+    :root {
+        --guardian-ink: #143b35;
+        --guardian-ink-soft: #315a52;
+        --guardian-canvas: #f3f7f4;
+        --guardian-surface: #ffffff;
+        --guardian-line: #d7e3dd;
+        --guardian-teal: #087f72;
+        --guardian-teal-soft: #dff3ed;
+        --guardian-gold: #c98218;
+        --guardian-coral: #bf4a3a;
+        --guardian-muted: #60736e;
     }
-    .guardian-dashboard .profile-card {
-        position: sticky;
-        top: 80px; /* Adjust based on your main navbar height */
-        background-color: #ffffff;
-        border: none;
-        border-radius: 0.75rem;
-        box-shadow: 0 4px 25px rgba(0,0,0,0.07);
+
+    .guardian-hub {
+        background-color: var(--guardian-canvas);
+        background-image: repeating-linear-gradient(90deg, rgba(20, 59, 53, 0.035) 0, rgba(20, 59, 53, 0.035) 1px, transparent 1px, transparent 40px);
+        color: var(--guardian-ink);
+        min-height: 100%;
+        padding: 2rem 0 3rem;
     }
-    .guardian-dashboard .profile-card .nav-link {
-        color: #495057;
-        font-weight: 500;
-        padding: 0.75rem 1.25rem;
-        border-radius: 0.375rem;
-        transition: background-color 0.2s ease, color 0.2s ease;
+
+    .guardian-hub__shell { margin: 0 auto; max-width: 1440px; padding: 0 1.25rem; }
+    .guardian-hub__header { align-items: flex-start; display: flex; gap: 1.5rem; justify-content: space-between; margin-bottom: 1.5rem; }
+    .guardian-hub__eyebrow { align-items: center; color: var(--guardian-teal); display: flex; font-size: 0.8rem; font-weight: 700; gap: 0.5rem; letter-spacing: 0.06em; margin-bottom: 0.55rem; text-transform: uppercase; }
+    .guardian-hub__title { color: var(--guardian-ink); font-family: Poppins, sans-serif; font-size: 2rem; font-weight: 700; margin: 0; }
+    .guardian-hub__subhead { color: var(--guardian-muted); margin: 0.4rem 0 0; }
+    .guardian-hub__tools { display: flex; gap: 0.5rem; }
+    .guardian-hub__briefing { align-items: center; background: var(--guardian-surface); border: 1px solid var(--guardian-line); border-radius: 8px; color: var(--guardian-ink-soft); display: flex; gap: 0.65rem; margin-top: 1rem; padding: 0.7rem 0.85rem; width: fit-content; }
+    .guardian-hub__briefing i { color: var(--guardian-gold); font-size: 1rem; }
+    .guardian-hub__briefing strong { color: var(--guardian-ink); font-size: 0.86rem; }
+    .guardian-hub__briefing span { color: var(--guardian-muted); font-size: 0.8rem; }
+
+    .guardian-icon-button {
+        align-items: center; background: var(--guardian-surface); border: 1px solid var(--guardian-line); border-radius: 6px; color: var(--guardian-ink-soft); display: inline-flex; height: 2.5rem; justify-content: center; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease; width: 2.5rem;
     }
-    .guardian-dashboard .profile-card .nav-link:hover {
-        background-color: var(--bs-primary-bg-subtle);
-        color: var(--bs-primary);
-    }
-    .student-tabs .nav-link {
-        padding: 0.8rem 1.5rem;
-        font-weight: 500;
-        border-bottom: 3px solid transparent;
-        border-radius: 0;
-        color: #6c757d;
-        transition: all 0.2s ease;
-    }
-    .student-tabs .nav-link.active {
-        border-bottom-color: var(--bs-primary);
-        color: var(--bs-primary);
-        background-color: #ffffff !important;
-    }
-    .stat-card {
-        border: 1px solid #e9ecef;
-        transition: transform 0.2s ease, box-shadow 0.2s ease;
-    }
-    .stat-card:hover {
-        transform: translateY(-4px);
-        box-shadow: 0 8px 25px rgba(0,0,0,0.08);
-    }
-    .stat-card-icon {
-        font-size: 1.5rem; width: 50px; height: 50px; border-radius: 50%;
-        display: inline-flex; align-items: center; justify-content: center;
-    }
-    .stat-card-title { font-size: 0.9rem; color: #6c757d; font-weight: 500; text-transform: uppercase; }
-    .stat-card-value { font-size: 1.75rem; font-weight: 700; }
-    .accordion-button:not(.collapsed) {
-        background-color: #f8f9fa;
-        color: var(--bs-dark);
-        box-shadow: inset 0 -1px 0 rgba(0,0,0,.125);
-        font-weight: 500;
-    }
-    .accordion-button:focus { box-shadow: none; }
+    .guardian-icon-button:hover, .guardian-icon-button:focus-visible { background: var(--guardian-teal-soft); border-color: var(--guardian-teal); color: var(--guardian-teal); transform: translateY(-1px); }
+    .guardian-icon-button--danger:hover, .guardian-icon-button--danger:focus-visible { background: #fce8e4; border-color: var(--guardian-coral); color: var(--guardian-coral); }
+
+    .guardian-pulse { display: grid; gap: 0.75rem; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 1.5rem; }
+    .guardian-pulse__item { background: var(--guardian-surface); border: 1px solid var(--guardian-line); border-radius: 8px; min-height: 104px; padding: 1rem; position: relative; }
+    .guardian-pulse__item::before { background: var(--guardian-teal); content: ''; height: 100%; left: 0; position: absolute; top: 0; width: 4px; }
+    .guardian-pulse__item--urgent::before { background: var(--guardian-coral); }
+    .guardian-pulse__item--messages::before { background: var(--guardian-gold); }
+    .guardian-pulse__item:hover { background: #fbfdfc; }
+    .guardian-pulse__label { color: var(--guardian-muted); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.05em; margin-bottom: 0.55rem; text-transform: uppercase; }
+    .guardian-pulse__value { color: var(--guardian-ink); font-family: Poppins, sans-serif; font-size: 1.65rem; font-weight: 700; line-height: 1; }
+    .guardian-pulse__detail { color: var(--guardian-muted); font-size: 0.86rem; margin-top: 0.45rem; }
+
+    .guardian-workspace { align-items: flex-start; display: grid; gap: 1.5rem; grid-template-columns: 248px minmax(0, 1fr); }
+    .guardian-ward-rail { background: var(--guardian-surface); border: 1px solid var(--guardian-line); border-radius: 8px; overflow: hidden; position: sticky; top: 1rem; }
+    .guardian-ward-rail__heading { border-bottom: 1px solid var(--guardian-line); color: var(--guardian-muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; margin: 0; padding: 1rem 1rem 0.8rem; text-transform: uppercase; }
+    .guardian-ward-list { padding: 0.5rem; }
+    .guardian-ward-list .nav-link { align-items: center; border: 1px solid transparent; border-radius: 6px; color: var(--guardian-ink-soft); display: flex; gap: 0.75rem; margin-bottom: 0.35rem; padding: 0.7rem; text-align: left; width: 100%; }
+    .guardian-ward-list .nav-link:hover { background: var(--guardian-teal-soft); color: var(--guardian-ink); }
+    .guardian-ward-list .nav-link.active { background: var(--guardian-ink); border-color: var(--guardian-ink); color: #ffffff; }
+    .guardian-avatar { align-items: center; background: var(--guardian-teal-soft); border-radius: 50%; color: var(--guardian-teal); display: inline-flex; flex: 0 0 auto; font-size: 0.8rem; font-weight: 700; height: 2.25rem; justify-content: center; width: 2.25rem; }
+    .guardian-ward-list .nav-link.active .guardian-avatar { background: rgba(255, 255, 255, 0.16); color: #ffffff; }
+    .guardian-ward-name { display: block; font-size: 0.92rem; font-weight: 700; }
+    .guardian-ward-class { display: block; font-size: 0.75rem; opacity: 0.76; }
+    .guardian-rail-actions { border-top: 1px solid var(--guardian-line); display: grid; gap: 0.35rem; padding: 0.8rem; }
+    .guardian-rail-actions a { border-radius: 5px; color: var(--guardian-ink-soft); font-size: 0.85rem; padding: 0.45rem 0.5rem; text-decoration: none; }
+    .guardian-rail-actions a:hover { background: var(--guardian-teal-soft); color: var(--guardian-teal); }
+
+    .guardian-workspace__surface { min-width: 0; }
+    .guardian-action-centre, .guardian-family-notices, .guardian-communication { background: var(--guardian-surface); border: 1px solid var(--guardian-line); border-radius: 8px; margin-bottom: 1.5rem; overflow: hidden; }
+    .guardian-action-centre .card-header, .guardian-action-centre .card-body { border-color: var(--guardian-line); }
+    .guardian-alerts__header { align-items: flex-start; background: #f8fbf9; border-bottom: 1px solid var(--guardian-line); display: flex; gap: 0.75rem; justify-content: space-between; padding: 1rem 1.1rem; }
+    .guardian-alerts__header h2 { color: var(--guardian-ink); font-family: Poppins, sans-serif; font-size: 1rem; font-weight: 700; margin: 0; }
+    .guardian-alerts__header p { color: var(--guardian-muted); font-size: 0.83rem; margin: 0.2rem 0 0; }
+    .guardian-alerts__toggle { align-items: center; background: transparent; border: 1px solid var(--guardian-line); border-radius: 5px; color: var(--guardian-ink-soft); display: inline-flex; font-size: 0.78rem; font-weight: 700; gap: 0.4rem; padding: 0.36rem 0.55rem; }
+    .guardian-alerts__toggle:hover { background: var(--guardian-teal-soft); border-color: var(--guardian-teal); color: var(--guardian-teal); }
+    .guardian-alerts__toggle .bi-chevron-up { transition: transform 160ms ease; }
+    .guardian-alerts__toggle.collapsed .bi-chevron-up { transform: rotate(180deg); }
+    .guardian-alerts__count { align-items: center; background: #fce8e4; border-radius: 999px; color: var(--guardian-coral); display: inline-flex; font-size: 0.78rem; font-weight: 700; gap: 0.35rem; padding: 0.35rem 0.55rem; white-space: nowrap; }
+    .guardian-alerts__grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr); }
+    .guardian-alerts__column { min-width: 0; padding: 1rem 1.1rem; }
+    .guardian-alerts__column + .guardian-alerts__column { border-left: 1px solid var(--guardian-line); }
+    .guardian-alerts__heading { align-items: center; color: var(--guardian-ink); display: flex; font-family: Poppins, sans-serif; font-size: 0.88rem; font-weight: 700; gap: 0.45rem; margin: 0 0 0.8rem; }
+    .guardian-alerts__heading i { color: var(--guardian-teal); }
+    .guardian-alerts__item { align-items: flex-start; border-top: 1px solid var(--guardian-line); display: flex; gap: 0.75rem; padding: 0.8rem 0; }
+    .guardian-alerts__item:first-of-type { border-top: 0; padding-top: 0; }
+    .guardian-alerts__avatar { align-items: center; background: var(--guardian-teal-soft); border-radius: 50%; color: var(--guardian-teal); display: inline-flex; flex: 0 0 auto; font-size: 0.72rem; font-weight: 700; height: 2rem; justify-content: center; width: 2rem; }
+    .guardian-alerts__copy { flex: 1 1 auto; min-width: 0; }
+    .guardian-alerts__title { color: var(--guardian-ink); font-size: 0.88rem; font-weight: 700; margin: 0; }
+    .guardian-alerts__meta { color: var(--guardian-muted); font-size: 0.76rem; margin: 0.2rem 0 0; }
+    .guardian-alerts__due { color: var(--guardian-coral); font-size: 0.76rem; font-weight: 700; margin: 0.35rem 0 0; }
+    .guardian-alerts__empty { align-items: center; color: var(--guardian-muted); display: flex; font-size: 0.86rem; gap: 0.55rem; min-height: 88px; }
+    .guardian-alerts__empty i { color: var(--guardian-teal); font-size: 1.2rem; }
+    .guardian-alerts__action { flex: 0 0 auto; }
+    .guardian-alerts__action .btn { font-size: 0.76rem; padding: 0.35rem 0.55rem; }
+    .guardian-course-section + .guardian-course-section { border-top: 1px solid var(--guardian-line); margin-top: 1.5rem; padding-top: 1.5rem; }
+    .guardian-course-section__header { align-items: flex-start; display: flex; gap: 0.75rem; justify-content: space-between; margin-bottom: 1rem; }
+    .guardian-course-section__header h4 { color: var(--guardian-ink); font-family: Poppins, sans-serif; font-size: 0.98rem; font-weight: 700; margin: 0; }
+    .guardian-course-section__header p { color: var(--guardian-muted); font-size: 0.81rem; margin: 0.25rem 0 0; }
+    .guardian-course-section__badge { background: var(--guardian-teal-soft); border-radius: 999px; color: var(--guardian-teal); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; padding: 0.3rem 0.5rem; text-transform: uppercase; white-space: nowrap; }
+    .guardian-course-section--external .guardian-course-section__badge { background: #fff1d8; color: #9a5f05; }
+    .guardian-course-section--history .guardian-course-section__badge { background: #e9edf0; color: #52635f; }
+    .guardian-course-card--history { background: #fcfdfc; }
+    .guardian-course-card--history .guardian-course-card__top { background: #f3f5f4; }
+    .guardian-course-card__status { color: var(--guardian-muted); font-size: 0.76rem; font-weight: 700; }
+    .guardian-course-grid { display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+    .guardian-course-card { border: 1px solid var(--guardian-line); border-radius: 8px; display: flex; flex-direction: column; min-height: 232px; overflow: hidden; }
+    .guardian-course-card__top { background: #f8fbf9; border-bottom: 1px solid var(--guardian-line); padding: 0.85rem 0.9rem; }
+    .guardian-course-card--external .guardian-course-card__top { background: #fffaf0; }
+    .guardian-course-card__title { color: var(--guardian-ink); font-family: Poppins, sans-serif; font-size: 0.95rem; font-weight: 700; margin: 0; overflow-wrap: anywhere; }
+    .guardian-course-card__teacher { color: var(--guardian-muted); display: block; font-size: 0.76rem; margin-top: 0.3rem; }
+    .guardian-course-card__body { display: grid; gap: 0.8rem; padding: 0.9rem; }
+    .guardian-course-card__label { color: var(--guardian-muted); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+    .guardian-course-card__progress { accent-color: var(--guardian-teal); display: block; height: 0.5rem; margin: 0.4rem 0; width: 100%; }
+    .guardian-course-card__progress::-webkit-progress-bar { background: #e4ede8; border-radius: 999px; }
+    .guardian-course-card__progress::-webkit-progress-value { background: var(--guardian-teal); border-radius: 999px; }
+    .guardian-course-card--external .guardian-course-card__progress { accent-color: #c98218; }
+    .guardian-course-card--external .guardian-course-card__progress::-webkit-progress-value { background: #c98218; }
+    .guardian-course-card__numbers { color: var(--guardian-ink-soft); display: flex; font-size: 0.78rem; font-weight: 700; justify-content: space-between; }
+    .guardian-course-card__grade { align-items: center; background: #f8fbf9; border: 1px solid var(--guardian-line); border-radius: 5px; display: flex; justify-content: space-between; padding: 0.55rem 0.65rem; }
+    .guardian-course-card__grade strong { color: var(--guardian-teal); font-family: Poppins, sans-serif; font-size: 1.05rem; }
+    .guardian-course-card__footer { align-items: center; border-top: 1px solid var(--guardian-line); display: flex; justify-content: space-between; margin-top: auto; padding: 0.7rem 0.9rem; }
+    .guardian-course-card__activity { color: var(--guardian-muted); font-size: 0.74rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .guardian-course-card__link { color: var(--guardian-teal); flex: 0 0 auto; font-size: 0.8rem; font-weight: 700; text-decoration: none; }
+    .guardian-course-card__link:hover { color: var(--guardian-ink); text-decoration: underline; }
+    .guardian-ward-identity { align-items: center; background: var(--guardian-ink); border-radius: 8px; color: #ffffff; display: flex; gap: 1rem; justify-content: space-between; margin-bottom: 1rem; padding: 1.25rem; }
+    .guardian-ward-identity__person { align-items: center; display: flex; gap: 0.9rem; min-width: 0; }
+    .guardian-ward-identity .guardian-avatar { background: var(--guardian-gold); color: var(--guardian-ink); font-size: 1rem; height: 3.25rem; width: 3.25rem; }
+    .guardian-ward-identity h2 { font-family: Poppins, sans-serif; font-size: 1.25rem; font-weight: 700; margin: 0; }
+    .guardian-ward-identity p { color: rgba(255, 255, 255, 0.74); font-size: 0.9rem; margin: 0.2rem 0 0; }
+    .guardian-status { border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 999px; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.04em; padding: 0.35rem 0.6rem; text-transform: uppercase; white-space: nowrap; }
+    .guardian-section-nav { background: var(--guardian-surface); border: 1px solid var(--guardian-line); border-radius: 8px; display: flex; gap: 0.25rem; margin-bottom: 1.5rem; overflow-x: auto; padding: 0.4rem; position: sticky; top: 0; z-index: 4; }
+    .guardian-section-nav a { border-radius: 5px; color: var(--guardian-ink-soft); flex: 1 0 auto; font-size: 0.84rem; font-weight: 700; padding: 0.58rem 0.7rem; text-align: center; text-decoration: none; white-space: nowrap; }
+    .guardian-section-nav a:hover, .guardian-section-nav a:focus-visible { background: var(--guardian-teal-soft); color: var(--guardian-teal); }
+    .guardian-content-section { border-top: 1px solid var(--guardian-line); margin-top: 1.75rem; padding-top: 1.5rem; scroll-margin-top: 5rem; }
+    .guardian-content-section__heading { align-items: baseline; display: flex; gap: 0.75rem; justify-content: space-between; margin-bottom: 1rem; }
+    .guardian-content-section__title { color: var(--guardian-ink); font-family: Poppins, sans-serif; font-size: 1.05rem; font-weight: 700; margin: 0; }
+    .guardian-content-section__title i { color: var(--guardian-teal); margin-right: 0.45rem; }
+    .guardian-content-section__context { color: var(--guardian-muted); font-size: 0.82rem; margin: 0; }
+    .guardian-workspace .card { border-color: var(--guardian-line); border-radius: 8px; box-shadow: none !important; }
+    .guardian-workspace .card-header { background: #f8fbf9; border-color: var(--guardian-line); }
+    .guardian-workspace .btn { border-radius: 5px; font-weight: 700; }
+    .guardian-workspace .progress { background-color: #e4ede8; border-radius: 4px; }
+    .guardian-workspace .progress-bar { background-color: var(--guardian-teal); }
+    .guardian-finance__grid { display: grid; gap: 0.75rem; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .guardian-finance__metric { background: #f8fbf9; border: 1px solid var(--guardian-line); border-radius: 6px; padding: 0.85rem; }
+    .guardian-finance__metric-label { color: var(--guardian-muted); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+    .guardian-finance__metric-value { color: var(--guardian-ink); font-family: Poppins, sans-serif; font-size: 1.05rem; font-weight: 700; margin-top: 0.3rem; overflow-wrap: anywhere; }
+    .guardian-finance__metric-value--due { color: var(--guardian-coral); }
+    .guardian-finance__metric-value--paid { color: var(--guardian-teal); }
+    .guardian-finance__details { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1.2fr) minmax(250px, 0.8fr); margin-top: 1.25rem; }
+    .guardian-finance__panel { border: 1px solid var(--guardian-line); border-radius: 6px; padding: 1rem; }
+    .guardian-finance__panel h4 { font-family: Poppins, sans-serif; font-size: 0.95rem; font-weight: 700; margin: 0 0 0.9rem; }
+    .guardian-finance__receipt { align-items: center; border-top: 1px solid var(--guardian-line); display: flex; gap: 0.75rem; justify-content: space-between; padding: 0.75rem 0; }
+    .guardian-finance__receipt:first-of-type { border-top: 0; padding-top: 0; }
+    .guardian-report-link { align-items: center; border: 1px solid var(--guardian-line); border-radius: 5px; color: var(--guardian-ink); display: flex; font-size: 0.87rem; font-weight: 700; gap: 0.55rem; justify-content: space-between; margin-bottom: 0.55rem; padding: 0.7rem 0.75rem; text-decoration: none; }
+    .guardian-report-link:hover { background: var(--guardian-teal-soft); border-color: var(--guardian-teal); color: var(--guardian-teal); }
+    .guardian-communications__heading { align-items: center; border-bottom: 1px solid var(--guardian-line); display: flex; gap: 0.6rem; padding: 1rem 1.1rem; }
+    .guardian-communications__heading h2 { font-family: Poppins, sans-serif; font-size: 1rem; font-weight: 700; margin: 0; }
+    .guardian-communications .nav-tabs { background: #f8fbf9; border-color: var(--guardian-line); padding: 0.5rem 0.75rem 0; }
+    .guardian-communications .nav-tabs .nav-link { border-radius: 5px 5px 0 0; color: var(--guardian-ink-soft); font-weight: 700; }
+    .guardian-communications .nav-tabs .nav-link.active { border-color: var(--guardian-line) var(--guardian-line) #ffffff; color: var(--guardian-teal); }
+    .guardian-communications .list-group-item { border-color: var(--guardian-line); }
+    .guardian-family-notices__header { align-items: center; border-bottom: 1px solid var(--guardian-line); display: flex; gap: 0.65rem; padding: 1rem 1.1rem; }
+    .guardian-family-notices__header h2 { font-family: Poppins, sans-serif; font-size: 1rem; font-weight: 700; margin: 0; }
+    .guardian-family-notices .list-group-item { border-color: var(--guardian-line); }
 
     @media (max-width: 991.98px) {
-        .profile-card {
-            position: static;
-            margin-bottom: 1.5rem;
-        }
+        .guardian-workspace { grid-template-columns: 1fr; }
+        .guardian-ward-rail { position: static; }
+        .guardian-ward-list { display: flex; gap: 0.5rem; overflow-x: auto; }
+        .guardian-ward-list .nav-link { flex: 0 0 190px; margin-bottom: 0; }
+    }
+    @media (max-width: 767.98px) {
+        .guardian-hub { padding-top: 1.25rem; }
+        .guardian-hub__shell { padding: 0 0.85rem; }
+        .guardian-hub__header { gap: 1rem; }
+        .guardian-hub__title { font-size: 1.5rem; }
+        .guardian-pulse { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .guardian-pulse__item { min-height: 96px; padding: 0.8rem; }
+        .guardian-pulse__value { font-size: 1.35rem; }
+        .guardian-ward-identity { align-items: flex-start; }
+        .guardian-ward-identity h2 { font-size: 1.05rem; }
+        .guardian-status { font-size: 0.66rem; }
+        .guardian-finance__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .guardian-finance__details { grid-template-columns: 1fr; }
+        .guardian-alerts__grid { grid-template-columns: 1fr; }
+        .guardian-alerts__column + .guardian-alerts__column { border-left: 0; border-top: 1px solid var(--guardian-line); }
     }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid my-4 guardian-dashboard">
-<div class="row g-4">
+<main class="guardian-hub">
+    <div class="guardian-hub__shell">
+        <header class="guardian-hub__header">
+            <div>
+                <div class="guardian-hub__eyebrow"><i class="bi bi-grid-1x2-fill"></i> Guardian workspace</div>
+                <h1 class="guardian-hub__title">{{ guardian.user.first_name|default:guardian.user.username }}'s family dashboard</h1>
+                <p class="guardian-hub__subhead">{% if active_term %}{{ active_term.name }} | {{ active_session.name }}{% else %}Your children's school day, in one place{% endif %}</p>
+            <div class="guardian-hub__briefing"><i class="bi bi-calendar-week"></i>{% if family_summary.academic_week %}<strong>Academic week {{ family_summary.academic_week }}</strong><span>of {{ active_term.name }}</span>{% elif active_term %}<strong>{{ active_term.name }}</strong><span>Academic calendar is not currently in session</span>{% else %}<strong>No active term</strong><span>Contact the school office for term information</span>{% endif %}</div>
+            </div>
+            <div class="guardian-hub__tools">
+                <a class="guardian-icon-button" href="{% url 'profile' %}" title="Edit profile" aria-label="Edit profile"><i class="bi bi-person-gear"></i></a>
+                <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="guardian-icon-button guardian-icon-button--danger" type="submit" title="Log out" aria-label="Log out"><i class="bi bi-box-arrow-right"></i></button></form>
+            </div>
+        </header>
 
-    <!-- === Left Column: Guardian Profile & Control Center === -->
-    <div class="col-lg-3">
-        <aside class="profile-card">
-            <div class="card-body text-center d-flex flex-column p-4">
-                {# {% if guardian.profile_image %}#}
-                {#    <img src="{{ guardian.profile_image.url }}" class="img-fluid rounded-circle mb-3 mx-auto" alt="{{ guardian.user.get_full_name }}" style="width: 120px; height: 120px; object-fit: cover; border: 4px solid #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">#}
-                {#{% else %}#}
-                {#    <img src="{% static 'core\static\images\default.jpg' %}" class="img-fluid rounded-circle mb-3 mx-auto" alt="Default Profile Image" style="width: 120px; height: 120px; object-fit: cover; border: 4px solid #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">#}
-                {#{% endif %}#}
-                <h5 class="fw-bold mb-0">{{ guardian.user.get_full_name|default:guardian.user.username }}</h5>
-                <p class="text-muted small mb-3">{{ guardian.user.email }}</p>
-                <hr>
-                <ul class="nav flex-column text-start mt-2">
-                    <li class="nav-item">
-                        <a href="#alerts-card-anchor" class="nav-link"><i class="fas fa-exclamation-triangle fa-fw me-2 text-danger"></i> Academic Alerts <span class="badge bg-danger rounded-pill ms-auto">{{ action_required_alerts|length }}</span></a>
-                    </li>
-                    <li class="nav-item">
-                        <a href="#notifications-card-anchor" class="nav-link"><i class="fas fa-bell fa-fw me-2 text-warning"></i> Notifications <span class="badge bg-warning text-dark rounded-pill ms-auto">{{ notifications|length }}</span></a>
-                    </li>
-                    <li class="nav-item">
-                         <a href="{% url 'guardian_update' guardian.user.id %}" class="nav-link"><i class="fas fa-user-edit fa-fw me-2 text-primary"></i> Edit Profile</a>
-                    </li>
-                </ul>
-                <div class="mt-auto pt-3">
-                    <form method="POST" action="{% url 'logout' %}" class="d-inline">
-                        {% csrf_token %}
-                        <button type="submit" class="dropdown-item text-danger">
-                          <i class="fas fa-sign-out-alt fa-fw me-2"></i>Logout
-                        </button>
-                      </form>
+        <section class="guardian-pulse" aria-label="Family status">
+            <div class="guardian-pulse__item"><div class="guardian-pulse__label">Children</div><div class="guardian-pulse__value">{{ students|length }}</div><div class="guardian-pulse__detail">In your care</div></div>
+            <a class="guardian-pulse__item guardian-pulse__item--urgent text-decoration-none" href="#action-centre"><div class="guardian-pulse__label">Action required</div><div class="guardian-pulse__value">{{ action_required_alerts|length }}</div><div class="guardian-pulse__detail">Tasks awaiting attention</div></a>
+            <a class="guardian-pulse__item guardian-pulse__item--messages text-decoration-none" href="#family-communication"><div class="guardian-pulse__label">Unread messages</div><div class="guardian-pulse__value">{{ unread_message_count }}</div><div class="guardian-pulse__detail">From school staff</div></a>
+            <a class="guardian-pulse__item text-decoration-none" href="#records-{{ students.0.pk }}"><div class="guardian-pulse__label">Family balance</div><div class="guardian-pulse__value">₦{{ family_summary.total_outstanding|floatformat:0|intcomma }}</div><div class="guardian-pulse__detail">Current-term outstanding fees</div></a>
+        </section>
+
+        <div class="guardian-workspace">
+            <aside class="guardian-ward-rail" aria-label="Child selector">
+                <p class="guardian-ward-rail__heading">Select a child</p>
+                <div class="nav nav-pills guardian-ward-list" id="ward-tabs" role="tablist">
+                    {% for student in students %}
+                    <button class="nav-link {% if forloop.first %}active{% endif %}" id="ward-tab-{{ student.pk }}" data-bs-toggle="tab" data-bs-target="#ward-{{ student.pk }}" type="button" role="tab" aria-controls="ward-{{ student.pk }}" aria-selected="{% if forloop.first %}true{% else %}false{% endif %}">
+                        <span class="guardian-avatar">{{ student.user.first_name.0 }}{{ student.user.last_name.0 }}</span><span><span class="guardian-ward-name">{{ student.user.get_full_name|default:student.user.username }}</span><span class="guardian-ward-class">{{ student.current_class|default:"Class not set" }}</span></span>
+                    </button>
+                    {% empty %}<p class="small text-muted mb-0 p-2">No linked student records are available.</p>{% endfor %}
                 </div>
-            </div>
-        </aside>
-    </div>
+                <div class="guardian-rail-actions"><a href="#action-centre"><i class="bi bi-lightning-charge me-2"></i>Action centre</a><a href="#family-communication"><i class="bi bi-chat-dots me-2"></i>Messages</a><a href="#family-notices"><i class="bi bi-bell me-2"></i>School notices</a></div>
+            </aside>
 
-    <!-- === Right Column: Main Dashboard Content === -->
-    <div class="col-lg-9">
-        <h2 class="fw-light mb-4">Welcome, <span class="fw-bold">{{ guardian.user.first_name|default:guardian.user.username }}!</span></h2>
+            <div class="guardian-workspace__surface">
+                <section id="action-centre" class="guardian-action-centre" aria-label="Academic alerts and updates">{% include 'guardian/partials/_academic_alerts.html' %}</section>
 
-        <!-- Academic Alerts -->
-        <div id="alerts-card-anchor" class="card shadow-sm mb-4">
-            {% include 'guardian/partials/_academic_alerts.html' %}
-        </div>
-
-        <!-- Student Data Section -->
-        <div class="card shadow-sm">
-            <div class="card-header bg-white border-bottom-0 p-0">
-                <ul class="nav nav-tabs student-tabs" id="studentTabs" role="tablist">
+                <div class="tab-content" id="ward-tab-content">
                     {% for student in students %}
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link {% if forloop.first %}active{% endif %}" id="tab-{{ student.user.id }}" data-bs-toggle="tab" data-bs-target="#student-{{ student.user.id }}" type="button" role="tab">
-                            {{ student.user.first_name }}
-                        </button>
-                    </li>
-                    {% endfor %}
-                </ul>
-            </div>
-            <div class="card-body">
-                <div class="tab-content pt-2" id="studentTabContent">
-                    {% for student in students %}
-                    <div class="tab-pane fade {% if forloop.first %}show active{% endif %}" id="student-{{ student.user.id }}" role="tabpanel">
+                    <article class="tab-pane fade {% if forloop.first %}show active{% endif %}" id="ward-{{ student.pk }}" role="tabpanel" aria-labelledby="ward-tab-{{ student.pk }}">
+                        <header class="guardian-ward-identity">
+                            <div class="guardian-ward-identity__person"><span class="guardian-avatar">{{ student.user.first_name.0 }}{{ student.user.last_name.0 }}</span><div><h2>{{ student.user.get_full_name|default:student.user.username }}</h2><p>{{ student.current_class|default:"Class not set" }}{% if active_term %} | {{ active_term.name }}{% endif %}</p></div></div>
+                            <span class="guardian-status">{{ student.status|title }}</span>
+                        </header>
 
-                        <!-- Student Header inside tab -->
-                        <div class="d-flex align-items-center mb-4 p-3 bg-light rounded">
-                            {% if student.profile_image %}
-                                <img src="{{ student.profile_image.url }}" class="rounded-circle me-3" alt="{{ student.user.get_full_name }}" style="width: 60px; height: 60px; object-fit: cover;">
-                            {% else %}
-                                <img src="{% static 'images/default.jpg' %}" class="rounded-circle me-3" alt="Default Profile Image" style="width: 60px; height: 60px; object-fit: cover;">
-                            {% endif %}
-                            <div>
-                                <h4 class="mb-0">{{ student.user.get_full_name }}</h4>
-                                <p class="mb-0 text-muted">{{ student.current_class }} | Status: <span class="fw-semibold">{{ student.status|title }}</span></p>
-                            </div>
-                        </div>
+                        <nav class="guardian-section-nav" aria-label="{{ student.user.get_full_name|default:student.user.username }} sections">
+                            <a href="#today-{{ student.pk }}"><i class="bi bi-house-heart"></i> Today</a><a href="#learning-{{ student.pk }}"><i class="bi bi-journal-check"></i> Learning</a><a href="#records-{{ student.pk }}"><i class="bi bi-receipt"></i> Finance &amp; Reports</a><a href="#courses-{{ student.pk }}"><i class="bi bi-mortarboard"></i> Courses</a>
+                        </nav>
 
-                        <!-- Secondary Tabs for Detailed Info -->
-                        <ul class="nav nav-pills mb-3" id="pills-tab-{{ student.user.id }}" role="tablist">
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#pills-overview-{{ student.user.id }}">Overview</button>
-                            </li>
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link" data-bs-toggle="pill" data-bs-target="#pills-academics-{{ student.user.id }}">Academics</button>
-                            </li>
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link" data-bs-toggle="pill" data-bs-target="#pills-finance-{{ student.user.id }}">Finance & Results</button>
-                            </li>
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link" data-bs-toggle="pill" data-bs-target="#pills-lms-{{ student.user.id }}">LMS Progress</button>
-                            </li>
-                             <li class="nav-item" role="presentation">
-                                <button class="nav-link" data-bs-toggle="pill" data-bs-target="#pills-communication-{{ student.user.id }}">Communication</button>
-                            </li>
-                        </ul>
-                        <div class="tab-content bg-light p-3 rounded" id="pills-tabContent-{{ student.user.id }}">
-                            <!-- OVERVIEW PANE -->
-                            <div class="tab-pane fade show active" id="pills-overview-{{ student.user.id }}">
-                                {% include 'guardian/partials/_overview_pane.html' with student=student %}
-                            </div>
-
-                            <!-- ACADEMICS PANE -->
-                            <div class="tab-pane fade" id="pills-academics-{{ student.user.id }}">
-                                {% include 'guardian/partials/_academics_pane.html' with student=student %}
-                            </div>
-                            <!-- LMS PANE -->
-                            <div class="tab-pane fade" id="pills-lms-{{ student.user.id }}">
-                                {% include 'guardian/partials/_lms_progress_pane.html' with student=student lms_student_data=lms_student_data|get_item:student.pk %}
-                            </div>
-
-                            <!-- FINANCE & RESULTS PANE -->
-                            <div class="tab-pane fade" id="pills-finance-{{ student.user.id }}">
-                                {% include 'guardian/partials/_finance_pane.html' with student=student %}
-                            </div>
-                            
-                            <!-- COMMUNICATION PANE -->
-                            <div class="tab-pane fade" id="pills-communication-{{ student.user.id }}">
-                                {% include 'guardian/partials/_communication_pane.html' with student=student %}
-                            </div>
-                        </div>
-                    </div>
+                        <section class="guardian-content-section" id="today-{{ student.pk }}"><div class="guardian-content-section__heading"><h3 class="guardian-content-section__title"><i class="bi bi-sun"></i>Today at a glance</h3><p class="guardian-content-section__context">Attendance, tasks, and fees</p></div>{% include 'guardian/partials/_overview_pane.html' with student=student %}</section>
+                        <section class="guardian-content-section" id="learning-{{ student.pk }}"><div class="guardian-content-section__heading"><h3 class="guardian-content-section__title"><i class="bi bi-journal-check"></i>Learning</h3><p class="guardian-content-section__context">Open work and recent outcomes</p></div>{% include 'guardian/partials/_academics_pane.html' with student=student %}</section>
+                        <section class="guardian-content-section" id="records-{{ student.pk }}"><div class="guardian-content-section__heading"><h3 class="guardian-content-section__title"><i class="bi bi-receipt"></i>Finance &amp; reports</h3><p class="guardian-content-section__context">Payments, receipts, and published reports</p></div>{% include 'guardian/partials/_finance_pane.html' with student=student %}</section>
+                        <section class="guardian-content-section" id="courses-{{ student.pk }}"><div class="guardian-content-section__heading"><h3 class="guardian-content-section__title"><i class="bi bi-mortarboard"></i>Courses</h3><p class="guardian-content-section__context">Learning progress and grades</p></div>{% include 'guardian/partials/_lms_progress_pane.html' with student=student lms_student_data=lms_student_data|get_item:student.pk %}</section>
+                    </article>
                     {% endfor %}
                 </div>
-            </div>
-        </div>
 
-        <!-- General Notifications -->
-        <div id="notifications-card-anchor" class="card shadow-sm mt-4">
-            <div class="card-header bg-light"><h5 class="mb-0">General School Notifications</h5></div>
-            <div class="card-body">
-                {% if notifications %}
-                    <div class="list-group list-group-flush">
-                        {% for notification in notifications|slice:":5" %} {# Show most recent 5 #}
-                            <div class="list-group-item d-flex align-items-start">
-                                <i class="fas fa-info-circle text-info fa-fw me-3 mt-1"></i>
-                                <div>
-                                    <div class="d-flex w-100 justify-content-between">
-                                        <h6 class="mb-1">{{ notification.title|default:"School Announcement" }}</h6>
-                                        <small class="text-muted">{{ notification.created_at|naturaltime }}</small>
-                                    </div>
-                                    <p class="mb-1 small">{{ notification.message }}</p>
-                                </div>
-                            </div>
-                        {% endfor %}
-                    </div>
-                {% else %}
-                    <p class="text-muted text-center mb-0">No general notifications at this time.</p>
-                {% endif %}
+                <section id="family-communication" class="guardian-communication" aria-label="Family communication center">
+                    {% for student in students %}{% if forloop.first %}{% include 'guardian/partials/_communication_pane.html' with student=student %}{% endif %}{% empty %}<div class="p-4 text-muted text-center">Messages will appear when a student is linked to your account.</div>{% endfor %}
+                </section>
+
+                <section id="family-notices" class="guardian-family-notices" aria-label="School notices">
+                    <div class="guardian-family-notices__header"><i class="bi bi-bell-fill text-warning"></i><h2>School notices</h2></div>
+                    {% if notifications %}<div class="list-group list-group-flush">{% for notification in notifications|slice:":5" %}<div class="list-group-item d-flex align-items-start gap-3 py-3"><i class="bi bi-info-circle-fill text-info mt-1"></i><div class="flex-grow-1"><div class="d-flex flex-wrap gap-2 justify-content-between"><h3 class="h6 fw-bold mb-1">{{ notification.title|default:"School announcement" }}</h3><small class="text-muted">{{ notification.created_at|naturaltime }}</small></div><p class="mb-0 small text-muted">{{ notification.message }}</p></div></div>{% endfor %}</div>{% else %}<p class="text-muted text-center mb-0 p-4">There are no current school notices.</p>{% endif %}
+                </section>
             </div>
         </div>
     </div>
-</div>
-</div>
+</main>
 {% endblock %}

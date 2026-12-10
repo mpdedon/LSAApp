@@ -20,7 +20,6 @@ from core.models import CustomUser, Student, Teacher, Guardian, Assignment, Resu
 from core.models import Session, Term, Message, Assessment, Exam, Notification, AssignmentSubmission, AcademicAlert, TeacherAssignment
 from core.models import FinancialRecord, PaymentReceipt, StudentFeeRecord, AssessmentSubmission, ExamSubmission, SessionalResult, Enrollment
 from lsalms.models import Course, CourseEnrollment
-from lsalms.services import update_course_grade_for_student
 from django.db.models import Sum, Avg, Count
 from django.views.generic.edit import FormView
 from django.contrib import messages
@@ -28,11 +27,19 @@ from core.guardian.forms import GuardianRegistrationForm
 from core.teacher.forms import TeacherRegistrationForm
 from core.student.forms import MessageForm
 from core.auth.forms import LoginForm
+from core.registration import save_registration_form
 import logging
 
 logger = logging.getLogger(__name__)
 
 User = get_user_model()
+
+
+def _registration_error_step(form, steps):
+    for step, fields in enumerate(steps, start=1):
+        if any(field in form.errors for field in fields):
+            return step
+    return 1
 
 class RegisterView(TemplateView):
     template_name = 'auth/register.html'
@@ -53,13 +60,18 @@ class GuardianRegisterView(FormView):
     def post(self, request, *args, **kwargs):
         form = GuardianRegistrationForm(request.POST, request.FILES)
         if form.is_valid():
-            form.save()
-            messages.success(request, "Registration successful! Please login with your credentials.")
-            return redirect('login')
-        else:
-            print(form.errors)
-            
-        return render(request, self.template_name, {'form': form})
+            if save_registration_form(form):
+                messages.success(request, "Registration successful! Please login with your credentials.")
+                return redirect('login')
+
+        return render(request, self.template_name, {
+            'form': form,
+            'registration_error_step': _registration_error_step(form, [
+                ('username', 'email', 'password1', 'password2'),
+                ('first_name', 'last_name', 'gender', 'contact', 'address', 'nin'),
+                ('ndpr_consent',),
+            ]),
+        })
 
     def form_invalid(self, form):
         messages.error(self.request, "There was an error with the registration. Please try again.")
@@ -76,10 +88,18 @@ class TeacherRegisterView(FormView):
     def post(self, request, *args, **kwargs):
         form = TeacherRegistrationForm(request.POST, request.FILES)
         if form.is_valid():
-            form.save()
-            messages.success(request, "Registration successful! Please login with your credentials.")
-            return redirect('login')
-        return render(request, self.template_name, {'form': form})
+            if save_registration_form(form):
+                messages.success(request, "Registration successful! Please login with your credentials.")
+                return redirect('login')
+        return render(request, self.template_name, {
+            'form': form,
+            'registration_error_step': _registration_error_step(form, [
+                ('username', 'email', 'password1', 'password2'),
+                ('first_name', 'last_name', 'gender', 'contact', 'date_of_birth', 'address'),
+                ('nin', 'highest_education'),
+                ('ndpr_consent',),
+            ]),
+        })
     
     def form_invalid(self, form):
         messages.error(self.request, "There was an error with the registration. Please try again.")
@@ -1117,18 +1137,22 @@ def guardian_dashboard(request):
     # 2. Financials
     financial_records = FinancialRecord.objects.filter(student_id__in=ward_pks, term=active_term)
     financial_data = {fr.student_id: fr for fr in financial_records}
+    total_outstanding = sum(
+        (record.outstanding_balance or Decimal('0.00') for record in financial_records),
+        Decimal('0.00'),
+    )
     receipt_data = defaultdict(list)
     guardian_receipts = PaymentReceipt.objects.filter(
         guardian=guardian,
         term=active_term,
     ).prefetch_related('payments__financial_record__student__user').order_by('-payment_date', '-issued_at')
     for receipt in guardian_receipts:
-        linked_student_user_ids = {
-            payment.financial_record.student.user_id
+        linked_student_ids = {
+            payment.financial_record.student_id
             for payment in receipt.payments.all()
         }
-        for user_id in linked_student_user_ids:
-            receipt_data[user_id].append(receipt)
+        for student_id in linked_student_ids:
+            receipt_data[student_id].append(receipt)
     
     # 2b. Attendance per-student for active term
     attendance_data = {}
@@ -1141,22 +1165,12 @@ def guardian_dashboard(request):
             total = item.get('total_days', 0) or 0
             present = item.get('present_days', 0) or 0
             absent = total - present
-            attendance_data_key = None
-            try:
-                # Use the user's id as the key to match templates which use student.user.id
-                user_id = Student.objects.get(pk=student_id).user.id
-                attendance_data_key = user_id
-            except Student.DoesNotExist:
-                attendance_data_key = student_id
-
-            attendance_data[attendance_data_key] = {
+            attendance_data[student_id] = {
                 'total_days': total,
                 'present_days': present,
                 'absent_days': absent,
                 'attendance_percentage': round((present / total * 100), 1) if total > 0 else 0
             }
-    # Ensure attendance_data is available in template using the same keying as other maps (student.user.id)
-    
     # 3. Results (Termly, Sessional, Archived)
     result_data = {res.student_id: res for res in Result.objects.filter(student_id__in=ward_pks, term=active_term, is_published=True)}
     sessional_results_data = {sres.student_id: sres for sres in SessionalResult.objects.filter(student_id__in=ward_pks, session=active_session, is_published=True)}
@@ -1170,8 +1184,55 @@ def guardian_dashboard(request):
     for sres in archived_sessional_results: archived_sessional_results_data[sres.student_id].append(sres)
 
     # 4. Alerts & Notifications
-    action_required_alerts = [] 
+    completed_task_ids = {
+        'assignment_available': set(AssignmentSubmission.objects.filter(
+            student_id__in=ward_pks, is_completed=True
+        ).values_list('student_id', 'assignment_id')),
+        'assessment_available': set(AssessmentSubmission.objects.filter(
+            student_id__in=ward_pks, is_completed=True
+        ).values_list('student_id', 'assessment_id')),
+        'exam_available': set(ExamSubmission.objects.filter(
+            student_id__in=ward_pks, is_completed=True
+        ).values_list('student_id', 'exam_id')),
+    }
+    alert_action_routes = {
+        'assignment_available': ('start_assignment', 'Start assignment'),
+        'assessment_available': ('start_assessment', 'Start assessment'),
+        'exam_available': ('start_exam', 'Start exam'),
+    }
+    result_action_routes = {
+        'assignment_submission': ('view_assignment_result', 'View result'),
+        'assessment_submission': ('view_assessment_result', 'View result'),
+        'exam_submission': ('view_exam_result', 'View result'),
+    }
+    action_required_alerts = []
+    for alert in AcademicAlert.objects.filter(
+        student_id__in=ward_pks,
+        alert_type__in=alert_action_routes,
+        is_done=False,
+    ).filter(Q(due_date__isnull=True) | Q(due_date__gte=now)).select_related(
+        'student__user'
+    ).order_by('due_date', '-date_created'):
+        if (alert.student_id, alert.related_object_id) in completed_task_ids[alert.alert_type]:
+            continue
+        route_name, action_label = alert_action_routes[alert.alert_type]
+        action_required_alerts.append({
+            'instance': alert,
+            'action_url': f"{reverse(route_name, args=[alert.related_object_id])}?student_id={alert.student_id}",
+            'action_label': action_label,
+        })
+
     recent_update_alerts = []
+    for alert in AcademicAlert.objects.filter(
+        student_id__in=ward_pks,
+        alert_type__in=result_action_routes,
+    ).select_related('student__user').order_by('-date_created')[:10]:
+        route_name, action_label = result_action_routes[alert.alert_type]
+        recent_update_alerts.append({
+            'instance': alert,
+            'action_url': reverse(route_name, args=[alert.related_object_id]),
+            'action_label': action_label,
+        })
 
     notifications = Notification.objects.filter(Q(audience='guardian') | Q(audience='all'), is_active=True).exclude(expiry_date__lt=timezone.now().date()).order_by('-created_at')
 
@@ -1215,17 +1276,6 @@ def guardian_dashboard(request):
         ).values('id', 'last_activity')
         last_activity_map = {item['id']: item['last_activity'] for item in last_activity_per_enrollment}
 
-        # Fetch enrollments to loop through for grade updates
-        enrollments_for_grading = CourseEnrollment.objects.filter(
-            student_id__in=ward_pks
-        ).select_related('course', 'student')
-
-        for enrollment in enrollments_for_grading:
-            if enrollment.is_active:
-                # This populates/updates the CourseGrade table in the database
-                update_course_grade_for_student(course=enrollment.course, student=enrollment.student)
-           
-        # Now, re-fetch the enrollments, this time with the newly calculated grade_report
         final_enrollments = CourseEnrollment.objects.filter(
             student_id__in=ward_pks
         ).select_related('course', 'grade_report', 'student')
@@ -1246,15 +1296,40 @@ def guardian_dashboard(request):
                        
         # Initialize the dictionary for all wards
         for ward_id in ward_pks:
-            lms_student_data[ward_id] = {'internal': [], 'external': []}
+            lms_student_data[ward_id] = {'internal': [], 'external': [], 'history': []}
             
-        # Distribute the fully-enhanced enrollment objects into the dictionary
+        # Keep prior enrolments visible without presenting expired access as active.
         for enrollment in final_enrollments:
-            if enrollment.is_active:
-                if enrollment.course.course_type == 'INTERNAL':
-                    lms_student_data[enrollment.student_id]['internal'].append(enrollment)
-                else:
-                    lms_student_data[enrollment.student_id]['external'].append(enrollment)
+            course = enrollment.course
+            is_current_internal = (
+                course.course_type == Course.CourseType.INTERNAL
+                and course.status == Course.Status.PUBLISHED
+                and course.term_id == getattr(active_term, 'id', None)
+            )
+            is_active_external = (
+                course.course_type == Course.CourseType.EXTERNAL
+                and course.status == Course.Status.PUBLISHED
+                and enrollment.is_active()
+            )
+            if is_current_internal:
+                lms_student_data[enrollment.student_id]['internal'].append(enrollment)
+            elif is_active_external:
+                lms_student_data[enrollment.student_id]['external'].append(enrollment)
+            else:
+                enrollment.can_review = (
+                    course.course_type == Course.CourseType.INTERNAL
+                    and course.status in (Course.Status.PUBLISHED, Course.Status.ARCHIVED)
+                )
+                enrollment.history_status = (
+                    'Previous school course'
+                    if course.course_type == Course.CourseType.INTERNAL
+                    else 'Online access ended'
+                )
+                lms_student_data[enrollment.student_id]['history'].append(enrollment)
+
+    academic_week = None
+    if active_term and active_term.start_date <= now.date() <= active_term.end_date:
+        academic_week = ((now.date() - active_term.start_date).days // 7) + 1
 
 
     context = {
@@ -1285,6 +1360,10 @@ def guardian_dashboard(request):
 
         'lms_student_data': lms_student_data,
         'attendance_data': attendance_data,
+        'family_summary': {
+            'academic_week': academic_week,
+            'total_outstanding': total_outstanding,
+        },
 
     }
     return render(request, 'guardian/guardian_dashboard.html', context)

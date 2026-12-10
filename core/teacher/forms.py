@@ -1,7 +1,9 @@
 from django import forms
 from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from ..models import Student, Teacher, CustomUser, Message
+from core.registration import clean_optional_nin
 
 
 class TeacherRegistrationForm(UserCreationForm):
@@ -41,6 +43,7 @@ class TeacherRegistrationForm(UserCreationForm):
     nin = forms.CharField(
         max_length=11,
         required=False,
+        label='National Identification Number',
         widget=forms.TextInput(attrs={
             'class': 'form-control',
             'placeholder': '12345678901',
@@ -63,6 +66,7 @@ class TeacherRegistrationForm(UserCreationForm):
 
     def __init__(self, *args, **kwargs):
         self.is_update = kwargs.pop('is_update', False)
+        self.is_admin_create = kwargs.pop('is_admin_create', False)
         self.teacher_instance = kwargs.pop('teacher_instance', None)  # Store teacher_instance
         super().__init__(*args, **kwargs)
 
@@ -70,6 +74,10 @@ class TeacherRegistrationForm(UserCreationForm):
             # Remove password fields for the update view
             self.fields.pop('password1', None)
             self.fields.pop('password2', None)
+
+        if self.is_update or self.is_admin_create:
+            if 'ndpr_consent' in self.fields:
+                self.fields['ndpr_consent'].required = False
 
         # Populate initial data if a teacher instance is provided
         if self.teacher_instance:
@@ -125,40 +133,32 @@ class TeacherRegistrationForm(UserCreationForm):
         return email
 
     def clean_nin(self):
-        nin = self.cleaned_data.get('nin')
-        if not nin or not nin.strip():
-            return None
-        
-        nin = nin.strip()
-        if len(nin) != 11 or not nin.isdigit():
-            raise ValidationError("The National Identification Number must be exactly 11 digits.")
-            
-        qs = Teacher.objects.filter(nin=nin)
-        if hasattr(self, 'teacher_instance') and self.teacher_instance:
-            qs = qs.exclude(pk=self.teacher_instance.pk)
-        if qs.exists():
-            raise ValidationError("This National Identification Number is already registered.")
-        return nin
+        return clean_optional_nin(
+            self.cleaned_data.get('nin'), Teacher, self.teacher_instance
+        )
 
     def save(self, commit=True):
-        if self.is_update:
-            # For updates, just update the user instance directly
-            user = self.instance
-            user.username = self.cleaned_data['username']
-            user.email = self.cleaned_data['email']
-            user.first_name = self.cleaned_data['first_name']
-            user.last_name = self.cleaned_data['last_name']
-        else:
-            # For new users, use the parent's save method
-            user = super().save(commit=False)
-            user.role = 'teacher'  # Assign the 'teacher' role only for new users
+        with transaction.atomic():
+            if self.is_update:
+                user = self.instance
+                user.username = self.cleaned_data['username']
+                user.email = self.cleaned_data['email']
+                user.first_name = self.cleaned_data['first_name']
+                user.last_name = self.cleaned_data['last_name']
+            else:
+                user = super().save(commit=False)
+                user.role = 'teacher'
 
-        if commit:
-            user.save()
+            if commit:
+                user.save()
 
-        # Handle Teacher instance
-        if hasattr(self, 'teacher_instance') and self.teacher_instance:
-            teacher = self.teacher_instance  # Use the existing Teacher instance
+            if self.teacher_instance:
+                teacher = self.teacher_instance
+            elif commit:
+                teacher, _ = Teacher.objects.get_or_create(user=user)
+            else:
+                teacher = Teacher(user=user)
+
             teacher.date_of_birth = self.cleaned_data['date_of_birth']
             teacher.contact = self.cleaned_data['contact']
             teacher.address = self.cleaned_data['address']
@@ -167,26 +167,14 @@ class TeacherRegistrationForm(UserCreationForm):
             teacher.highest_education = self.cleaned_data.get('highest_education')
             if self.cleaned_data.get('profile_image'):
                 teacher.profile_image = self.cleaned_data['profile_image']
-            if commit:
-                teacher.save()
-        else:
-            from django.utils import timezone
-            teacher = Teacher(
-                user=user,
-                date_of_birth=self.cleaned_data['date_of_birth'],
-                contact=self.cleaned_data['contact'],
-                address=self.cleaned_data['address'],
-                gender=self.cleaned_data['gender'],
-                profile_image=self.cleaned_data.get('profile_image'),
-                nin=self.cleaned_data.get('nin'),
-                highest_education=self.cleaned_data.get('highest_education'),
-                ndpr_consent=self.cleaned_data.get('ndpr_consent', False),
-                ndpr_consent_date=timezone.now() if self.cleaned_data.get('ndpr_consent') else None
-            )
+            if not self.teacher_instance:
+                from django.utils import timezone
+                teacher.ndpr_consent = self.cleaned_data.get('ndpr_consent', False)
+                teacher.ndpr_consent_date = timezone.now() if teacher.ndpr_consent else None
             if commit:
                 teacher.save()
 
-        return teacher
+            return teacher
 
 class MessageForm(forms.ModelForm):
 

@@ -481,6 +481,51 @@ footer {
        transform: translateY(-3px);
        box-shadow: 0 6px 20px rgba(132, 204, 22, 0.5);
   }
+
+  /* Authenticated dashboards and standard content pages need a reliable surface.
+     The transparent variant is reserved for the public home page hero. */
+  .main-navbar.navbar-solid {
+      background: rgba(255, 255, 255, 0.98);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid rgba(8, 127, 114, 0.18);
+      box-shadow: 0 3px 18px rgba(20, 59, 53, 0.12);
+  }
+
+  .main-navbar.navbar-solid .navbar-brand {
+      background: none;
+      color: #143b35;
+      -webkit-text-fill-color: #143b35;
+      text-shadow: none;
+  }
+
+  .main-navbar.navbar-solid .nav-link {
+      color: #143b35;
+      font-weight: 600;
+  }
+
+  .main-navbar.navbar-solid .nav-link:hover,
+  .main-navbar.navbar-solid .nav-link.active {
+      color: #087f72;
+  }
+
+  .main-navbar.navbar-solid .navbar-toggler {
+      border-color: rgba(8, 127, 114, 0.38);
+  }
+
+  .main-navbar.navbar-solid .navbar-toggler-icon {
+      background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba%2820, 59, 53, 0.9%29' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e");
+  }
+
+  .main-navbar.navbar-solid .nav-btn.btn-outline-light {
+      border-color: #087f72;
+      color: #087f72;
+  }
+
+  .main-navbar.navbar-solid .nav-btn.btn-outline-light:hover {
+      background: #087f72;
+      color: #ffffff;
+  }
   
   /* Add padding to main content area to avoid being hidden by fixed navbar */
   .main-content-padding {
@@ -524,6 +569,21 @@ footer {
       .main-navbar.navbar-scrolled .navbar-nav .nav-link.active {
           color: #84cc16;
           background: rgba(132, 204, 22, 0.1);
+      }
+
+      .main-navbar.navbar-solid .navbar-collapse {
+          background: rgba(255, 255, 255, 0.99);
+          border: 1px solid rgba(8, 127, 114, 0.16);
+      }
+
+      .main-navbar.navbar-solid .navbar-nav .nav-link {
+          color: #143b35;
+      }
+
+      .main-navbar.navbar-solid .navbar-nav .nav-link:hover,
+      .main-navbar.navbar-solid .navbar-nav .nav-link.active {
+          background: #dff3ed;
+          color: #087f72;
       }
   }
   

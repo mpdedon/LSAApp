@@ -215,7 +215,7 @@
 </head>
 <body>
   <!-- Ultra-Modern Glassmorphic Navbar -->
-  <nav class="navbar navbar-expand-lg navbar-dark fixed-top main-navbar navbar-transparent py-3">
+  <nav class="navbar navbar-expand-lg navbar-dark fixed-top main-navbar {% if request.resolver_match.url_name == 'home' %}navbar-home navbar-transparent{% else %}navbar-solid{% endif %} py-3">
     <div class="container">
       <a class="navbar-brand fw-bold" href="{% url 'home' %}">
         <img src="{% static 'images/logo.jpg' %}" alt="LearnSwift Academia Logo" class="me-2 d-inline-block align-text-top"> {# Use white logo version #}
@@ -421,6 +421,9 @@
     // Glassmorphic Navbar Scroll Effect
     window.addEventListener('scroll', function() {
       const navbar = document.querySelector('.main-navbar');
+      if (!navbar || !navbar.classList.contains('navbar-home')) {
+        return;
+      }
       if (window.scrollY > 50) {
         navbar.classList.add('navbar-scrolled');
         navbar.classList.remove('navbar-transparent');

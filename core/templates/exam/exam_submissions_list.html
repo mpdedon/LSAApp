@@ -34,7 +34,7 @@
             <div class="card h-100 text-center">
                 <div class="card-body">
                     <div class="fs-5 text-muted">Submissions</div>
-                    <div class="display-5 fw-bold">{{ submissions|length }}</div>
+                    <div class="display-5 fw-bold">{{ completed_submission_count }}</div>
                 </div>
             </div>
         </div>
@@ -77,16 +77,15 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {% for student in all_enrolled_students %}
-                            {% with submission=submissions_map|get_item:student.pk %}
+                        {% for submission in submissions %}
                             <tr>
-                                <td class="ps-3">{{ student.user.get_full_name }}</td>
+                                <td class="ps-3">{{ submission.student.user.get_full_name }} <span class="text-muted small">Attempt {{ submission.attempt_number }}</span></td>
                                 <td>
-                                    {% if submission %}
+                                    {% if submission.is_completed %}
                                         <span class="badge bg-success">Submitted</span>
                                         <div class="small text-muted">{{ submission.submitted_at|naturaltime }}</div>
                                     {% else %}
-                                        <span class="badge bg-secondary">Not Submitted</span>
+                                        <span class="badge bg-info text-dark">In Progress</span>
                                     {% endif %}
                                 </td>
                                 <td>
@@ -104,19 +103,29 @@
                                         <a href="{% url 'grade_essay_exam' submission.id %}" class="btn btn-sm btn-warning">Grade Now</a>
                                     {% endif %}
                                     
-                                    <a href="{% url 'grant_retake' item_type='exam' item_id=exam.id student_id=student.pk %}" class="btn btn-sm btn-outline-secondary ms-1" title="Grant a retake for {{ student.user.get_full_name }}">
+                                    <a href="{% url 'grant_retake' item_type='exam' item_id=exam.id student_id=submission.student.pk %}" class="btn btn-sm btn-outline-secondary ms-1" title="Grant a retake for {{ submission.student.user.get_full_name }}">
                                         Grant Retake
                                     </a>
                                 </td>
                             </tr>
-                            {% endwith %}
-                        {% empty %}
+                        {% endfor %}
+                        {% for student in students_without_submissions %}
+                            <tr>
+                                <td class="ps-3">{{ student.user.get_full_name }}</td>
+                                <td><span class="badge bg-secondary">Not Started</span></td>
+                                <td><span class="text-muted">---</span></td>
+                                <td class="text-center">
+                                    <a href="{% url 'grant_retake' item_type='exam' item_id=exam.id student_id=student.pk %}" class="btn btn-sm btn-outline-secondary" title="Grant a retake for {{ student.user.get_full_name }}">Grant Retake</a>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                        {% if not submissions and not students_without_submissions %}
                             <tr>
                                 <td colspan="4" class="text-center text-muted py-4">
                                     <p class="mb-0">There are no students enrolled in this class.</p>
                                 </td>
                             </tr>
-                        {% endfor %}
+                        {% endif %}
                     </tbody>
                 </table>
             </div>
