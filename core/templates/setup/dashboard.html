@@ -1108,6 +1108,7 @@
                                     </div>
                                 </div>
                             </div>
+                        </div>
 
                         <div class="row g-4 mt-1">
                             <!-- Financial Insights -->
@@ -1491,6 +1492,14 @@
 
 
 {% block extra_js %}
+{{ student_counts_by_class_labels|json_script:"class-chart-labels" }}
+{{ student_counts_by_class_data|json_script:"class-chart-data" }}
+{{ gender_labels|json_script:"gender-chart-labels" }}
+{{ gender_data|json_script:"gender-chart-data" }}
+{{ age_labels|json_script:"age-chart-labels" }}
+{{ age_data|json_script:"age-chart-data" }}
+{{ performance_labels|json_script:"performance-chart-labels" }}
+{{ performance_data|json_script:"performance-chart-data" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
@@ -1517,15 +1526,6 @@ document.addEventListener('DOMContentLoaded', function() {
             'rgba(255, 195, 113, 1)'
         ]
     };
-    
-    {{ student_counts_by_class_labels|json_script:"class-chart-labels" }}
-    {{ student_counts_by_class_data|json_script:"class-chart-data" }}
-    {{ gender_labels|json_script:"gender-chart-labels" }}
-    {{ gender_data|json_script:"gender-chart-data" }}
-    {{ age_labels|json_script:"age-chart-labels" }}
-    {{ age_data|json_script:"age-chart-data" }}
-    {{ performance_labels|json_script:"performance-chart-labels" }}
-    {{ performance_data|json_script:"performance-chart-data" }}
 
     // Chart data
     const chartData = {

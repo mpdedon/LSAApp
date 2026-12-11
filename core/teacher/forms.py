@@ -155,7 +155,12 @@ class TeacherRegistrationForm(UserCreationForm):
             if self.teacher_instance:
                 teacher = self.teacher_instance
             elif commit:
-                teacher, _ = Teacher.objects.get_or_create(user=user)
+                teacher, _ = Teacher.objects.get_or_create(user=user, defaults={
+                    'date_of_birth': self.cleaned_data['date_of_birth'],
+                    'gender': self.cleaned_data['gender'],
+                    'address': self.cleaned_data['address'],
+                    'contact': self.cleaned_data['contact'],
+                })
             else:
                 teacher = Teacher(user=user)
 

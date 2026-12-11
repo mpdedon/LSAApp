@@ -123,7 +123,11 @@ class StudentRegistrationForm(UserCreationForm):
             if self.student_instance:
                 student = self.student_instance
             elif commit:
-                student, _ = Student.objects.get_or_create(user=user)
+                student, _ = Student.objects.get_or_create(user=user, defaults={
+                    'date_of_birth': self.cleaned_data['date_of_birth'],
+                    'gender': self.cleaned_data['gender'],
+                    'relationship': self.cleaned_data['relationship'],
+                })
             else:
                 student = Student(user=user)
 

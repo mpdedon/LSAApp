@@ -1,6 +1,7 @@
 # signals.py
 
 from django.db.models.signals import post_save, post_delete
+from django.contrib.auth.signals import user_logged_in
 from django.dispatch import receiver
 from django.utils import timezone
 from core.models import Student, Term, SchoolDay, Student, Teacher, Guardian, Result, FeeAssignment, StudentFeeRecord
@@ -14,6 +15,7 @@ from core.models import (
 from django.core.mail import send_mail, EmailMultiAlternatives
 from django.conf import settings
 import sys
+import logging
 from django.db import IntegrityError
 from django.db import transaction
 from django.template.loader import render_to_string
@@ -31,6 +33,17 @@ from datetime import timedelta
 #            template='emails/welcome_email.html',
 #            context={'user': instance}
 #        )
+
+
+@receiver(user_logged_in)
+def record_login_activity(sender, request, user, **kwargs):
+    """Feed the admin dashboard's weekly activity tracking; never block a login."""
+    from core.utils import log_activity
+    try:
+        activity_type = {'student': 'student_login', 'guardian': 'guardian_login'}.get(user.role, 'login')
+        log_activity(user, activity_type, request=request)
+    except Exception:
+        logging.getLogger(__name__).exception('Could not record login activity')
 
 
 @receiver(post_save, sender=CustomUser)

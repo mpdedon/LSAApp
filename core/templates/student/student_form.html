@@ -615,6 +615,8 @@
                 {% endif %}
             </div>
 
+            {% include 'auth/_form_error_summary.html' %}
+
             <!-- Navigation Buttons -->
             <div class="student-wizard-buttons">
                 <button type="button" class="student-btn student-btn-prev" id="prev-btn" style="{% if is_update %}display: none;{% endif %}">

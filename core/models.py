@@ -370,14 +370,13 @@ class Student(models.Model):
         super().save(*args, **kwargs)
 
     def set_LSA_number(self):
-        # Use `-pk` for descending order to get the last entry
-        last_student = Student.objects.order_by('-pk').first()
-        if last_student and last_student.LSA_number:
-            last_id = int(last_student.LSA_number.split('/')[-1])
-            new_id = f'LSA/S/{last_id + 1:03d}'
-        else:
-            new_id = 'LSA/S/001'  # Start from 001 if no previous records exist
-        self.LSA_number = new_id
+        # Highest existing number + 1; the newest row is not necessarily the highest.
+        numbers = [
+            int(value.split('/')[-1])
+            for value in Student.objects.exclude(LSA_number__isnull=True).values_list('LSA_number', flat=True)
+            if value.split('/')[-1].isdigit()
+        ]
+        self.LSA_number = f'LSA/S/{max(numbers, default=0) + 1:03d}'
 
     # Use custom manager to make create() idempotent in test/setup scenarios
     objects = ProfileManager()
@@ -596,14 +595,13 @@ class Teacher(models.Model):
         super().save(*args, **kwargs)
 
     def set_employee_id(self):
-        # Use `pk` instead of `id`
-        last_teacher = Teacher.objects.all().order_by('pk').last()
-        if last_teacher:
-            last_id = int(last_teacher.employee_id.split('/')[-1])
-            new_id = f'LSA/T/{last_id + 1:03d}'
-        else:
-            new_id = 'LSA/T/001'
-        self.employee_id = new_id
+        # Highest existing number + 1; the newest row is not necessarily the highest.
+        numbers = [
+            int(value.split('/')[-1])
+            for value in Teacher.objects.exclude(employee_id__isnull=True).values_list('employee_id', flat=True)
+            if value.split('/')[-1].isdigit()
+        ]
+        self.employee_id = f'LSA/T/{max(numbers, default=0) + 1:03d}'
 
     # Use custom manager to tolerate repeated create() calls (idempotent)
     objects = ProfileManager()
